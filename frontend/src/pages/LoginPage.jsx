@@ -1,0 +1,43 @@
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth';
+import { useEffect } from 'react';
+
+function LoginPage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (user) {
+      navigate('/');
+    }
+  }, [user, navigate]);
+
+  const handleLogin = () => {
+    window.location.href = '/api/auth/google';
+  };
+
+  return (
+    <div className="container" style={{ 
+      display: 'flex', 
+      justifyContent: 'center', 
+      alignItems: 'center', 
+      minHeight: '100vh' 
+    }}>
+      <div className="card" style={{ maxWidth: '400px', textAlign: 'center' }}>
+        <h1 style={{ marginBottom: '20px' }}>AI Email Sorter</h1>
+        <p style={{ marginBottom: '30px', color: '#666' }}>
+          Sort and manage your emails with AI-powered categorization
+        </p>
+        <button 
+          onClick={handleLogin} 
+          className="btn btn-primary"
+          style={{ width: '100%', padding: '12px' }}
+        >
+          Sign in with Google
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default LoginPage;
