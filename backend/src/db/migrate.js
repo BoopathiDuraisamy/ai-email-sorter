@@ -30,6 +30,9 @@ db.exec(`
     user_id INTEGER NOT NULL,
     email TEXT NOT NULL,
     refresh_token TEXT NOT NULL,
+    last_sync_at DATETIME,
+    last_error TEXT,
+    status TEXT DEFAULT 'active',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     UNIQUE(user_id, email)
@@ -72,6 +75,25 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_categories_user ON categories(user_id);
   CREATE INDEX IF NOT EXISTS idx_gmail_accounts_user ON gmail_accounts(user_id);
 `);
+
+// Add new columns to gmail_accounts if they don't exist (for existing databases)
+try {
+  db.exec(`ALTER TABLE gmail_accounts ADD COLUMN last_sync_at DATETIME`);
+} catch (e) {
+  // Column already exists, ignore
+}
+
+try {
+  db.exec(`ALTER TABLE gmail_accounts ADD COLUMN last_error TEXT`);
+} catch (e) {
+  // Column already exists, ignore
+}
+
+try {
+  db.exec(`ALTER TABLE gmail_accounts ADD COLUMN status TEXT DEFAULT 'active'`);
+} catch (e) {
+  // Column already exists, ignore
+}
 
 console.log('Database migrated successfully!');
 db.close();

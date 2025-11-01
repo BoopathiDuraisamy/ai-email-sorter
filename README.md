@@ -10,9 +10,10 @@ An intelligent email management application that uses AI to automatically catego
 - **AI Categorization**: Automatically sorts incoming emails into your categories using GPT-4
 - **AI Summaries**: Each email gets a concise, actionable summary
 - **Auto-Archive**: Processed emails are automatically archived in Gmail
-- **Bulk Actions**: Select multiple emails to delete or unsubscribe at once
-- **Smart Unsubscribe**: AI agent automatically finds and clicks unsubscribe links
+- **Bulk Actions**: Select multiple emails to delete (moves to Gmail Trash) or unsubscribe at once
+- **Smart Unsubscribe**: AI agent automatically finds and clicks unsubscribe links, fills forms, and handles multi-step flows
 - **Automatic Processing**: Emails are processed every 5 minutes automatically
+- **Account Filtering**: Filter emails by specific Gmail account in category views
 
 ## Tech Stack
 
@@ -49,7 +50,9 @@ An intelligent email management application that uses AI to automatically catego
    - Go to "APIs & Services" > "Credentials"
    - Click "Create Credentials" > "OAuth client ID"
    - Application type: "Web application"
-   - Authorized redirect URIs: `http://localhost:3001/api/auth/google/callback`
+   - Authorized redirect URIs (add BOTH):
+     - `http://localhost:3001/api/auth/google/callback` (for initial login)
+     - `http://localhost:3001/api/auth/google/add-account/callback` (for adding additional accounts)
    - Copy the Client ID and Client Secret
 5. Configure OAuth consent screen:
    - Go to "APIs & Services" > "OAuth consent screen"
@@ -129,8 +132,9 @@ npm test
 - `POST /api/auth/logout` - Logout
 
 ### Gmail Accounts
-- `GET /api/gmail-accounts` - List connected accounts
-- `POST /api/gmail-accounts` - Add account
+- `GET /api/gmail-accounts` - List connected accounts with email counts
+- `GET /api/gmail-accounts/connect` - Get OAuth URL for adding new account
+- `POST /api/gmail-accounts/:id/sync` - Manually sync specific account
 - `DELETE /api/gmail-accounts/:id` - Remove account
 
 ### Categories
@@ -140,12 +144,12 @@ npm test
 - `DELETE /api/categories/:id` - Delete category
 
 ### Emails
-- `GET /api/categories/:id/emails` - List emails in category
+- `GET /api/categories/:id/emails?account_id=X` - List emails in category (optionally filter by account)
 - `GET /api/emails/:id` - Get email details
-- `DELETE /api/emails/:id` - Delete email
-- `POST /api/emails/bulk-delete` - Delete multiple emails
-- `POST /api/emails/bulk-unsubscribe` - Unsubscribe from multiple emails
-- `POST /api/process-emails` - Manually trigger email processing
+- `DELETE /api/emails/:id` - Delete email (moves to Gmail Trash, removes from database)
+- `POST /api/emails/bulk-delete` - Delete multiple emails (moves to Gmail Trash, removes from database)
+- `POST /api/emails/bulk-unsubscribe` - AI-powered unsubscribe from multiple emails
+- `POST /api/process-emails` - Manually trigger email processing for all accounts
 
 ## Architecture
 
@@ -158,14 +162,23 @@ npm test
 5. **Store**: Save to SQLite database
 6. **Archive**: Remove from Gmail inbox (keeps in All Mail)
 
-### Unsubscribe Automation
+### AI-Powered Unsubscribe Automation
 
 1. Parse email HTML for unsubscribe links
 2. Launch headless browser (Puppeteer)
 3. Navigate to unsubscribe page
-4. Find and click unsubscribe buttons/links
-5. Fill any required forms
-6. Confirm unsubscribe action
+4. **AI Analysis**: GPT-4 analyzes page content and interactive elements
+5. **Smart Decision**: AI decides which buttons to click, forms to fill, dropdowns to select
+6. **Multi-Step Support**: Handles confirmation pages and complex flows
+7. **Fallback**: Uses basic pattern matching if AI is not available
+8. Completes unsubscribe process automatically
+
+**Features:**
+- ✅ Clicks "Unsubscribe", "Confirm", "Yes" buttons
+- ✅ Avoids "Cancel" or "Keep subscribed" options
+- ✅ Selects "Unsubscribe from all" in dropdowns
+- ✅ Fills email confirmation fields
+- ✅ Checks opt-out checkboxes
 
 ## Environment Variables
 
@@ -185,9 +198,9 @@ OPENAI_API_KEY=your-openai-key
 
 ### Tables
 - **users**: User accounts from Google OAuth
-- **gmail_accounts**: Connected Gmail accounts
+- **gmail_accounts**: Connected Gmail accounts (with sync status and error tracking)
 - **categories**: User-defined email categories
-- **emails**: Imported and categorized emails
+- **emails**: Imported and categorized emails (linked to specific Gmail accounts)
 
 ## Security Notes
 

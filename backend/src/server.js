@@ -9,7 +9,7 @@ import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import cron from 'node-cron';
 
 import db, { userQueries, categoryQueries, emailQueries, gmailAccountQueries } from './db/index.js';
-import { getAuthUrl, getTokensFromCode, getUserInfo, setCredentials } from './services/gmail.js';
+import { getAuthUrl, getTokensFromCode, getUserInfo, setCredentials, deleteEmail as deleteGmailEmail } from './services/gmail.js';
 import { processNewEmails } from './services/emailProcessor.js';
 import { unsubscribeFromEmail } from './services/unsubscribe.js';
 
@@ -132,8 +132,75 @@ app.post('/api/auth/logout', (req, res) => {
 
 // Gmail account routes
 app.get('/api/gmail-accounts', requireAuth, (req, res) => {
-  const accounts = gmailAccountQueries.findByUser.all(req.user.id);
-  res.json(accounts.map(a => ({ id: a.id, email: a.email })));
+  const accounts = gmailAccountQueries.getWithEmailCount.all(req.user.id);
+  res.json(accounts);
+});
+
+// Get OAuth URL for adding a new account
+app.get('/api/gmail-accounts/connect', requireAuth, (req, res) => {
+  const state = JSON.stringify({ userId: req.user.id, action: 'add_account' });
+  const redirectUri = `${req.protocol}://${req.get('host')}/api/auth/google/add-account/callback`;
+  const authUrl = getAuthUrl(state, redirectUri);
+  res.json({ url: authUrl });
+});
+
+// Handle OAuth callback for adding accounts
+app.get('/api/auth/google/add-account/callback', async (req, res) => {
+  try {
+    const { code, state } = req.query;
+
+    if (!code) {
+      return res.redirect(`${process.env.FRONTEND_URL}?error=no_code`);
+    }
+
+    // Verify and parse state
+    let stateData;
+    try {
+      stateData = JSON.parse(state || '{}');
+    } catch (e) {
+      return res.redirect(`${process.env.FRONTEND_URL}?error=invalid_state`);
+    }
+
+    if (stateData.action !== 'add_account' || !stateData.userId) {
+      return res.redirect(`${process.env.FRONTEND_URL}?error=invalid_state`);
+    }
+
+    // Verify user exists
+    const user = userQueries.findById.get(stateData.userId);
+    if (!user) {
+      return res.redirect(`${process.env.FRONTEND_URL}?error=user_not_found`);
+    }
+
+    // Use the same redirect URI for token exchange
+    const redirectUri = `${req.protocol}://${req.get('host')}/api/auth/google/add-account/callback`;
+    const tokens = await getTokensFromCode(code, redirectUri);
+    const auth = setCredentials(tokens);
+    const userInfo = await getUserInfo(auth);
+
+    // Check if this account is already connected
+    const existingAccounts = gmailAccountQueries.findByUser.all(stateData.userId);
+    const accountExists = existingAccounts.some(acc => acc.email === userInfo.email);
+
+    if (accountExists) {
+      return res.redirect(`${process.env.FRONTEND_URL}?error=account_exists`);
+    }
+
+    // Ensure we have a refresh token
+    if (!tokens.refresh_token) {
+      return res.redirect(`${process.env.FRONTEND_URL}?error=no_refresh_token`);
+    }
+
+    gmailAccountQueries.create.run(
+      stateData.userId,
+      userInfo.email,
+      tokens.refresh_token
+    );
+
+    res.redirect(`${process.env.FRONTEND_URL}?account_added=true`);
+  } catch (error) {
+    console.error('Error adding account:', error);
+    res.redirect(`${process.env.FRONTEND_URL}?error=auth_failed`);
+  }
 });
 
 app.post('/api/gmail-accounts', requireAuth, async (req, res) => {
@@ -196,7 +263,16 @@ app.delete('/api/categories/:id', requireAuth, (req, res) => {
 
 // Email routes
 app.get('/api/categories/:id/emails', requireAuth, (req, res) => {
-  const emails = emailQueries.findByCategory.all(parseInt(req.params.id), req.user.id);
+  const categoryId = parseInt(req.params.id);
+  const accountId = req.query.account_id ? parseInt(req.query.account_id) : null;
+
+  let emails;
+  if (accountId) {
+    emails = emailQueries.findByCategoryAndAccount.all(categoryId, req.user.id, accountId);
+  } else {
+    emails = emailQueries.findByCategory.all(categoryId, req.user.id);
+  }
+
   res.json(emails);
 });
 
@@ -208,18 +284,70 @@ app.get('/api/emails/:id', requireAuth, (req, res) => {
   res.json(email);
 });
 
-app.delete('/api/emails/:id', requireAuth, (req, res) => {
-  emailQueries.delete.run(parseInt(req.params.id), req.user.id);
-  res.json({ success: true });
+app.delete('/api/emails/:id', requireAuth, async (req, res) => {
+  try {
+    const emailId = parseInt(req.params.id);
+
+    // Get email info to get Gmail message ID and account
+    const email = emailQueries.findById.get(emailId, req.user.id);
+    if (!email) {
+      return res.status(404).json({ error: 'Email not found' });
+    }
+
+    // Get Gmail account to get refresh token
+    const account = gmailAccountQueries.findById.get(email.gmail_account_id);
+
+    // Delete from Gmail
+    try {
+      await deleteGmailEmail(account.refresh_token, email.gmail_message_id);
+    } catch (gmailError) {
+      console.error('Error deleting from Gmail:', gmailError);
+      // Continue to delete from database even if Gmail delete fails
+    }
+
+    // Delete from database
+    emailQueries.delete.run(emailId, req.user.id);
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Error deleting email:', error);
+    res.status(500).json({ error: error.message });
+  }
 });
 
-app.post('/api/emails/bulk-delete', requireAuth, (req, res) => {
+app.post('/api/emails/bulk-delete', requireAuth, async (req, res) => {
   const { emailIds } = req.body;
   if (!Array.isArray(emailIds) || emailIds.length === 0) {
     return res.status(400).json({ error: 'Email IDs required' });
   }
-  emailQueries.deleteMultiple(emailIds, req.user.id);
-  res.json({ success: true });
+
+  try {
+    const errors = [];
+
+    // Delete each email from Gmail first
+    for (const emailId of emailIds) {
+      try {
+        const email = emailQueries.findById.get(emailId, req.user.id);
+        if (email) {
+          const account = gmailAccountQueries.findById.get(email.gmail_account_id);
+          if (account) {
+            await deleteGmailEmail(account.refresh_token, email.gmail_message_id);
+          }
+        }
+      } catch (error) {
+        console.error(`Error deleting email ${emailId} from Gmail:`, error);
+        errors.push({ emailId, error: error.message });
+      }
+    }
+
+    // Delete from database
+    emailQueries.deleteMultiple(emailIds, req.user.id);
+
+    res.json({ success: true, errors });
+  } catch (error) {
+    console.error('Error in bulk delete:', error);
+    res.status(500).json({ error: error.message });
+  }
 });
 
 app.post('/api/emails/bulk-unsubscribe', requireAuth, async (req, res) => {
@@ -229,11 +357,15 @@ app.post('/api/emails/bulk-unsubscribe', requireAuth, async (req, res) => {
   }
 
   const results = [];
-  for (const emailId of emailIds) {
+  for (let i = 0; i < emailIds.length; i++) {
+    const emailId = emailIds[i];
+
     const email = emailQueries.findById.get(emailId, req.user.id);
     if (email && email.body_html) {
       const result = await unsubscribeFromEmail(email.body_html);
       results.push({ emailId, ...result });
+    } else {
+      results.push({ emailId, success: false, error: 'No email body found' });
     }
   }
 
@@ -247,6 +379,23 @@ app.post('/api/process-emails', requireAuth, async (req, res) => {
     res.json(result);
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// Process emails for a specific account
+app.post('/api/gmail-accounts/:id/sync', requireAuth, async (req, res) => {
+  try {
+    const accountId = parseInt(req.params.id);
+    const { processAccountEmails } = await import('./services/emailProcessor.js');
+    const result = await processAccountEmails(req.user.id, accountId);
+    res.json(result);
+  } catch (error) {
+    console.error('Error syncing account:', error);
+    res.status(500).json({
+      error: error.message,
+      processed: 0,
+      errors: [{ error: error.message }]
+    });
   }
 });
 
@@ -268,8 +417,11 @@ cron.schedule('*/5 * * * *', async () => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+// Only start server if not being imported for testing
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
 
 export default app;

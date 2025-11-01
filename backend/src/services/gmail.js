@@ -7,8 +7,17 @@ const oauth2Client = new google.auth.OAuth2(
   process.env.GOOGLE_REDIRECT_URI
 );
 
-export function getAuthUrl() {
-  return oauth2Client.generateAuthUrl({
+export function getAuthUrl(state = null, redirectUri = null) {
+  // Create a new OAuth client if custom redirect URI is provided
+  const client = redirectUri
+    ? new google.auth.OAuth2(
+        process.env.GOOGLE_CLIENT_ID,
+        process.env.GOOGLE_CLIENT_SECRET,
+        redirectUri
+      )
+    : oauth2Client;
+
+  const options = {
     access_type: 'offline',
     scope: [
       'https://www.googleapis.com/auth/userinfo.profile',
@@ -17,11 +26,25 @@ export function getAuthUrl() {
       'https://www.googleapis.com/auth/gmail.readonly'
     ],
     prompt: 'consent'
-  });
+  };
+
+  if (state) {
+    options.state = state;
+  }
+
+  return client.generateAuthUrl(options);
 }
 
-export async function getTokensFromCode(code) {
-  const { tokens } = await oauth2Client.getToken(code);
+export async function getTokensFromCode(code, redirectUri = null) {
+  const client = redirectUri
+    ? new google.auth.OAuth2(
+        process.env.GOOGLE_CLIENT_ID,
+        process.env.GOOGLE_CLIENT_SECRET,
+        redirectUri
+      )
+    : oauth2Client;
+
+  const { tokens } = await client.getToken(code);
   return tokens;
 }
 
@@ -97,6 +120,28 @@ export async function archiveEmail(refreshToken, messageId) {
     });
   } catch (error) {
     console.error('Error archiving email:', error);
+    throw error;
+  }
+}
+
+export async function deleteEmail(refreshToken, messageId) {
+  const auth = new google.auth.OAuth2(
+    process.env.GOOGLE_CLIENT_ID,
+    process.env.GOOGLE_CLIENT_SECRET,
+    process.env.GOOGLE_REDIRECT_URI
+  );
+  auth.setCredentials({ refresh_token: refreshToken });
+
+  const gmail = google.gmail({ version: 'v1', auth });
+
+  try {
+    // Move to trash instead of permanently deleting (requires only gmail.modify scope)
+    await gmail.users.messages.trash({
+      userId: 'me',
+      id: messageId
+    });
+  } catch (error) {
+    console.error('Error moving email to trash in Gmail:', error);
     throw error;
   }
 }

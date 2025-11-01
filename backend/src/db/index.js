@@ -29,6 +29,15 @@ export const gmailAccountQueries = {
   findById: db.prepare('SELECT * FROM gmail_accounts WHERE id = ?'),
   create: db.prepare('INSERT INTO gmail_accounts (user_id, email, refresh_token) VALUES (?, ?, ?)'),
   delete: db.prepare('DELETE FROM gmail_accounts WHERE id = ? AND user_id = ?'),
+  updateSyncStatus: db.prepare('UPDATE gmail_accounts SET last_sync_at = ?, last_error = ?, status = ? WHERE id = ?'),
+  getWithEmailCount: db.prepare(`
+    SELECT ga.*, COUNT(e.id) as email_count
+    FROM gmail_accounts ga
+    LEFT JOIN emails e ON ga.id = e.gmail_account_id
+    WHERE ga.user_id = ?
+    GROUP BY ga.id
+    ORDER BY ga.created_at ASC
+  `),
 };
 
 // Category queries
@@ -43,18 +52,25 @@ export const categoryQueries = {
 // Email queries
 export const emailQueries = {
   findByCategory: db.prepare(`
-    SELECT e.*, ga.email as account_email 
-    FROM emails e 
+    SELECT e.*, ga.email as account_email
+    FROM emails e
     JOIN gmail_accounts ga ON e.gmail_account_id = ga.id
-    WHERE e.category_id = ? AND e.user_id = ? 
+    WHERE e.category_id = ? AND e.user_id = ?
+    ORDER BY e.received_at DESC
+  `),
+  findByCategoryAndAccount: db.prepare(`
+    SELECT e.*, ga.email as account_email
+    FROM emails e
+    JOIN gmail_accounts ga ON e.gmail_account_id = ga.id
+    WHERE e.category_id = ? AND e.user_id = ? AND e.gmail_account_id = ?
     ORDER BY e.received_at DESC
   `),
   findById: db.prepare('SELECT * FROM emails WHERE id = ? AND user_id = ?'),
   findByGmailMessageId: db.prepare('SELECT * FROM emails WHERE gmail_message_id = ?'),
   create: db.prepare(`
     INSERT INTO emails (
-      user_id, gmail_account_id, category_id, gmail_message_id, 
-      thread_id, subject, from_email, from_name, body_text, 
+      user_id, gmail_account_id, category_id, gmail_message_id,
+      thread_id, subject, from_email, from_name, body_text,
       body_html, summary, received_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `),

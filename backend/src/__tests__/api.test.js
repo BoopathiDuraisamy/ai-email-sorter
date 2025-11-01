@@ -35,10 +35,42 @@ describe('API Routes', () => {
     });
   });
 
+  describe('Gmail Account routes', () => {
+    it('should require authentication to list accounts', async () => {
+      await request(app)
+        .get('/api/gmail-accounts')
+        .expect(401);
+    });
+
+    it('should require authentication to get connect URL', async () => {
+      await request(app)
+        .get('/api/gmail-accounts/connect')
+        .expect(401);
+    });
+
+    it('should require authentication to sync account', async () => {
+      await request(app)
+        .post('/api/gmail-accounts/1/sync')
+        .expect(401);
+    });
+
+    it('should require authentication to delete account', async () => {
+      await request(app)
+        .delete('/api/gmail-accounts/1')
+        .expect(401);
+    });
+  });
+
   describe('Email routes', () => {
     it('should require authentication', async () => {
       await request(app)
         .get('/api/categories/1/emails')
+        .expect(401);
+    });
+
+    it('should support account filtering with query param', async () => {
+      await request(app)
+        .get('/api/categories/1/emails?account_id=5')
         .expect(401);
     });
 

@@ -1,18 +1,31 @@
 import puppeteer from 'puppeteer';
 import * as cheerio from 'cheerio';
+import OpenAI from 'openai';
+
+let openaiClient = null;
+
+function getOpenAIClient() {
+  if (!openaiClient && process.env.OPENAI_API_KEY) {
+    openaiClient = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+    });
+  }
+  return openaiClient;
+}
 
 export function findUnsubscribeLink(emailHtml) {
   const $ = cheerio.load(emailHtml);
-  
+
   // Look for unsubscribe links
   const unsubscribeLink = $('a').filter((i, el) => {
     const href = $(el).attr('href');
     const text = $(el).text().toLowerCase();
     return (
       href &&
-      (text.includes('unsubscribe') || 
+      (text.includes('unsubscribe') ||
        text.includes('opt out') ||
        text.includes('remove me') ||
+       text.includes('manage preferences') ||
        href.toLowerCase().includes('unsubscribe'))
     );
   }).first().attr('href');
@@ -20,9 +33,54 @@ export function findUnsubscribeLink(emailHtml) {
   return unsubscribeLink || null;
 }
 
+async function getAIGuidance(pageContent, actionsTaken) {
+  const openai = getOpenAIClient();
+
+  if (!openai) {
+    return null;
+  }
+
+  try {
+    const prompt = `You are helping to automatically unsubscribe from an email list.
+
+Page content (text and interactive elements):
+${pageContent}
+
+Actions already taken: ${actionsTaken.join(', ') || 'None yet'}
+
+Analyze the page and provide the next action to complete the unsubscribe process. Respond in JSON format:
+{
+  "action": "click|select|fill|done|none",
+  "selector": "CSS selector or element description",
+  "value": "value to fill/select (if applicable)",
+  "reason": "why this action makes sense"
+}
+
+Common patterns:
+- Look for "Unsubscribe", "Confirm", "Yes, unsubscribe", "Remove me" buttons
+- Check for checkboxes to opt-out or unsubscribe
+- Look for dropdown menus to select "Unsubscribe from all"
+- Fill email confirmation fields if needed
+- Avoid "Cancel" or "Keep me subscribed" options`;
+
+    const response = await openai.chat.completions.create({
+      model: 'gpt-4',
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0.3,
+      max_tokens: 300,
+    });
+
+    const guidance = JSON.parse(response.choices[0].message.content);
+    return guidance;
+  } catch (error) {
+    console.error('Error getting AI guidance:', error);
+    return null;
+  }
+}
+
 export async function unsubscribeFromEmail(emailHtml) {
   const unsubscribeLink = findUnsubscribeLink(emailHtml);
-  
+
   if (!unsubscribeLink) {
     return { success: false, error: 'No unsubscribe link found' };
   }
@@ -36,86 +94,200 @@ export async function unsubscribeFromEmail(emailHtml) {
 
     const page = await browser.newPage();
     await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
-    
+
     // Navigate to unsubscribe page
-    await page.goto(unsubscribeLink, { 
+    await page.goto(unsubscribeLink, {
       waitUntil: 'networkidle2',
-      timeout: 30000 
+      timeout: 30000
     });
 
-    // Wait a bit for page to fully load
     await page.waitForTimeout(2000);
 
-    // Look for unsubscribe buttons/links
-    const unsubscribeSelectors = [
-      'button:has-text("unsubscribe")',
-      'button:has-text("Unsubscribe")',
-      'a:has-text("unsubscribe")',
-      'a:has-text("Unsubscribe")',
-      'input[type="submit"][value*="unsubscribe" i]',
-      'button[value*="unsubscribe" i]',
-      'button:has-text("Confirm")',
-      'button:has-text("Yes")',
-      'button:has-text("Remove")',
-    ];
+    const actionsTaken = [];
+    const maxAttempts = 5; // Prevent infinite loops
+    let attempts = 0;
 
-    let clicked = false;
-    for (const selector of unsubscribeSelectors) {
+    while (attempts < maxAttempts) {
+      attempts++;
+
+      // Get page content for AI analysis
+      const pageContent = await page.evaluate(() => {
+        const getInteractiveElements = () => {
+          const elements = [];
+
+          // Get buttons
+          document.querySelectorAll('button, input[type="submit"], input[type="button"]').forEach((el, i) => {
+            elements.push(`Button ${i}: "${el.textContent?.trim() || el.value}" (${el.className})`);
+          });
+
+          // Get links
+          document.querySelectorAll('a').forEach((el, i) => {
+            if (el.textContent?.trim()) {
+              elements.push(`Link ${i}: "${el.textContent.trim()}"`);
+            }
+          });
+
+          // Get checkboxes
+          document.querySelectorAll('input[type="checkbox"]').forEach((el, i) => {
+            const label = el.closest('label')?.textContent || el.parentElement?.textContent || '';
+            elements.push(`Checkbox ${i}: "${label.trim()}" (${el.checked ? 'checked' : 'unchecked'})`);
+          });
+
+          // Get select dropdowns
+          document.querySelectorAll('select').forEach((el, i) => {
+            const options = Array.from(el.options).map(opt => opt.text).join(', ');
+            elements.push(`Dropdown ${i}: options=[${options}]`);
+          });
+
+          // Get input fields
+          document.querySelectorAll('input[type="text"], input[type="email"]').forEach((el, i) => {
+            const label = el.closest('label')?.textContent || el.placeholder || '';
+            elements.push(`Input ${i}: "${label.trim()}" (${el.type})`);
+          });
+
+          return elements;
+        };
+
+        return {
+          text: document.body.innerText.substring(0, 2000),
+          interactive: getInteractiveElements()
+        };
+      });
+
+      const contentStr = `Page text: ${pageContent.text}\n\nInteractive elements:\n${pageContent.interactive.join('\n')}`;
+
+      // Check if page already shows unsubscribe confirmation
+      const pageTextLower = pageContent.text.toLowerCase();
+      if (pageTextLower.includes('unsubscribed') ||
+          pageTextLower.includes('successfully removed') ||
+          pageTextLower.includes('no longer receive') ||
+          pageTextLower.includes('preference updated')) {
+        actionsTaken.push('One-click unsubscribe - no action needed');
+        break;
+      }
+
+      // Get AI guidance if available
+      const guidance = await getAIGuidance(contentStr, actionsTaken);
+
+      // If no AI guidance, fall back to basic pattern matching
+      if (!guidance) {
+
+        // Execute basic action and break after first attempt
+        const clickResult = await page.evaluate(() => {
+          const buttons = Array.from(document.querySelectorAll('button, input[type="submit"], input[type="button"], a'));
+          for (const btn of buttons) {
+            const text = (btn.textContent || btn.value || '').toLowerCase();
+            if (text.includes('unsubscribe') || text.includes('confirm') || text.includes('yes')) {
+              if (!text.includes('cancel') && !text.includes('keep') && !text.includes('stay')) {
+                return { clicked: true, buttonText: btn.textContent || btn.value };
+              }
+            }
+          }
+          return { clicked: false, buttonText: null };
+        });
+
+        if (clickResult.clicked) {
+          await page.evaluate((btnText) => {
+            const buttons = Array.from(document.querySelectorAll('button, input[type="submit"], input[type="button"], a'));
+            for (const btn of buttons) {
+              if ((btn.textContent || btn.value) === btnText) {
+                btn.click();
+                return true;
+              }
+            }
+          }, clickResult.buttonText);
+
+          actionsTaken.push(`Clicked "${clickResult.buttonText}" (basic pattern)`);
+          await page.waitForTimeout(2000);
+        } else {
+          actionsTaken.push('No clear unsubscribe action found');
+        }
+        break; // Exit after one attempt without AI
+      }
+
+      if (guidance.action === 'done' || guidance.action === 'none') {
+        break;
+      }
+
+      actionsTaken.push(`${guidance.action}: ${guidance.reason}`);
+
+      // Execute the action
       try {
-        const elements = await page.$$(selector);
-        for (const element of elements) {
-          const text = await element.evaluate(el => el.textContent?.toLowerCase() || '');
-          if (text.includes('unsubscribe') || text.includes('confirm') || text.includes('yes') || text.includes('remove')) {
-            await element.click();
-            clicked = true;
-            break;
+        if (guidance.action === 'click') {
+          // Try to find and click the element based on AI description
+          const clicked = await page.evaluate((description) => {
+            const findButton = () => {
+              const buttons = Array.from(document.querySelectorAll('button, input[type="submit"], input[type="button"], a'));
+              for (const btn of buttons) {
+                const text = (btn.textContent || btn.value || '').toLowerCase();
+                if (text.includes('unsubscribe') ||
+                    text.includes('confirm') ||
+                    text.includes('yes') ||
+                    text.includes('opt out') ||
+                    text.includes('remove')) {
+                  // Avoid "cancel" or "keep subscribed" buttons
+                  if (text.includes('cancel') || text.includes('keep') || text.includes('stay')) {
+                    continue;
+                  }
+                  return btn;
+                }
+              }
+              return null;
+            };
+
+            const element = findButton();
+            if (element) {
+              element.click();
+              return true;
+            }
+            return false;
+          }, guidance.selector);
+
+          if (clicked) {
+            await page.waitForTimeout(2000);
+          }
+        } else if (guidance.action === 'select' && guidance.value) {
+          // Find and select from dropdown
+          await page.evaluate((value) => {
+            const selects = Array.from(document.querySelectorAll('select'));
+            for (const select of selects) {
+              const options = Array.from(select.options);
+              for (const option of options) {
+                if (option.text.toLowerCase().includes('unsubscribe') ||
+                    option.text.toLowerCase().includes('all') ||
+                    option.text.toLowerCase().includes('opt out')) {
+                  select.value = option.value;
+                  select.dispatchEvent(new Event('change', { bubbles: true }));
+                  return true;
+                }
+              }
+            }
+            return false;
+          }, guidance.value);
+          await page.waitForTimeout(1000);
+        } else if (guidance.action === 'fill' && guidance.value) {
+          // Fill email input
+          const emailInputs = await page.$$('input[type="email"], input[type="text"]');
+          for (const input of emailInputs) {
+            const placeholder = await input.evaluate(el => el.placeholder?.toLowerCase() || '');
+            if (placeholder.includes('email') || placeholder.includes('address')) {
+              await input.type(guidance.value);
+              await page.waitForTimeout(1000);
+              break;
+            }
           }
         }
-        if (clicked) break;
-      } catch (e) {
-        // Continue to next selector
+      } catch (actionError) {
+        console.error(`Error executing action ${guidance.action}:`, actionError);
       }
     }
 
-    // Try to find and fill any forms
-    try {
-      // Look for email input and fill it
-      const emailInput = await page.$('input[type="email"]');
-      if (emailInput) {
-        await emailInput.type('user@example.com');
-      }
-
-      // Look for checkboxes that might be opt-out checkboxes
-      const checkboxes = await page.$$('input[type="checkbox"]');
-      for (const checkbox of checkboxes) {
-        const label = await checkbox.evaluate(el => {
-          const parent = el.closest('label');
-          return parent ? parent.textContent?.toLowerCase() : '';
-        });
-        if (label && (label.includes('unsubscribe') || label.includes('opt out'))) {
-          await checkbox.click();
-        }
-      }
-
-      // Look for submit button if we filled a form
-      if (emailInput) {
-        const submitBtn = await page.$('button[type="submit"], input[type="submit"]');
-        if (submitBtn) {
-          await submitBtn.click();
-          clicked = true;
-        }
-      }
-    } catch (e) {
-      console.error('Error filling form:', e);
-    }
-
-    await page.waitForTimeout(2000);
-    
     await browser.close();
 
-    return { 
-      success: true, 
-      message: clicked ? 'Unsubscribe action completed' : 'Navigated to unsubscribe page'
+    return {
+      success: true,
+      message: `Unsubscribe completed with ${actionsTaken.length} actions`,
+      actions: actionsTaken
     };
   } catch (error) {
     if (browser) await browser.close();

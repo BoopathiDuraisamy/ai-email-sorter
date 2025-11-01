@@ -101,8 +101,9 @@ email-sorter/
 
 **services/unsubscribe.js**
 - Finds unsubscribe links in emails
-- Puppeteer automation to click unsubscribe
-- Handles forms and confirmations
+- AI-powered Puppeteer automation (GPT-4 analyzes pages and decides actions)
+- Handles forms, dropdowns, checkboxes, and multi-step confirmations
+- Falls back to basic pattern matching without OpenAI API key
 
 ### Frontend
 
@@ -178,6 +179,7 @@ email-sorter/
 
 ### gmail_accounts
 - id, user_id (FK), email, refresh_token, created_at
+- last_sync_at, last_error, status (for error tracking)
 
 ### categories
 - id, user_id (FK), name, description, created_at
@@ -197,8 +199,9 @@ email-sorter/
 - POST /api/auth/logout - Logout
 
 ### Gmail Accounts
-- GET /api/gmail-accounts - List
-- POST /api/gmail-accounts - Add
+- GET /api/gmail-accounts - List with email counts
+- GET /api/gmail-accounts/connect - Get OAuth URL for adding account
+- POST /api/gmail-accounts/:id/sync - Manually sync account
 - DELETE /api/gmail-accounts/:id - Remove
 
 ### Categories
@@ -208,12 +211,12 @@ email-sorter/
 - DELETE /api/categories/:id - Delete
 
 ### Emails
-- GET /api/categories/:id/emails - List by category
+- GET /api/categories/:id/emails?account_id=X - List by category (with optional account filter)
 - GET /api/emails/:id - Get details
-- DELETE /api/emails/:id - Delete
-- POST /api/emails/bulk-delete - Delete multiple
-- POST /api/emails/bulk-unsubscribe - Unsubscribe multiple
-- POST /api/process-emails - Manual import
+- DELETE /api/emails/:id - Delete (moves to Gmail Trash, removes from database)
+- POST /api/emails/bulk-delete - Delete multiple (moves to Gmail Trash, removes from database)
+- POST /api/emails/bulk-unsubscribe - AI-powered unsubscribe from multiple emails
+- POST /api/process-emails - Manual import for all accounts
 
 ## Testing
 

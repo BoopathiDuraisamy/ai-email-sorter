@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import {
   getCategoryEmails,
   getCategories,
+  getGmailAccounts,
   bulkDeleteEmails,
   bulkUnsubscribeEmails,
 } from '../utils/api';
@@ -13,6 +14,8 @@ function CategoryPage() {
   const navigate = useNavigate();
   const [category, setCategory] = useState(null);
   const [emails, setEmails] = useState([]);
+  const [gmailAccounts, setGmailAccounts] = useState([]);
+  const [selectedAccount, setSelectedAccount] = useState(null);
   const [selectedEmails, setSelectedEmails] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
@@ -21,20 +24,34 @@ function CategoryPage() {
     loadData();
   }, [id]);
 
+  useEffect(() => {
+    loadEmails();
+  }, [id, selectedAccount]);
+
   async function loadData() {
     try {
-      const [categoriesRes, emailsRes] = await Promise.all([
+      const [categoriesRes, accountsRes] = await Promise.all([
         getCategories(),
-        getCategoryEmails(id),
+        getGmailAccounts(),
       ]);
-      
+
       const cat = categoriesRes.data.find((c) => c.id === parseInt(id));
       setCategory(cat);
-      setEmails(emailsRes.data);
+      setGmailAccounts(accountsRes.data);
     } catch (error) {
       console.error('Error loading data:', error);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadEmails() {
+    try {
+      const emailsRes = await getCategoryEmails(id, selectedAccount);
+      setEmails(emailsRes.data);
+      setSelectedEmails(new Set());
+    } catch (error) {
+      console.error('Error loading emails:', error);
     }
   }
 
@@ -58,13 +75,19 @@ function CategoryPage() {
 
   async function handleBulkDelete() {
     if (selectedEmails.size === 0) return;
-    if (!confirm(`Delete ${selectedEmails.size} emails?`)) return;
+    if (!confirm(`Move ${selectedEmails.size} emails to Gmail Trash and remove from this app?`)) return;
 
     setProcessing(true);
     try {
-      await bulkDeleteEmails(Array.from(selectedEmails));
-      await loadData();
-      setSelectedEmails(new Set());
+      const response = await bulkDeleteEmails(Array.from(selectedEmails));
+      const errors = response.data.errors || [];
+
+      if (errors.length > 0) {
+        alert(`Successfully processed ${selectedEmails.size - errors.length} out of ${selectedEmails.size} emails. ${errors.length} errors occurred.`);
+      }
+
+      await loadEmails();
+      await loadData(); // Reload to update email counts
     } catch (error) {
       alert('Error deleting emails');
     } finally {
@@ -74,17 +97,39 @@ function CategoryPage() {
 
   async function handleBulkUnsubscribe() {
     if (selectedEmails.size === 0) return;
-    if (!confirm(`Unsubscribe from ${selectedEmails.size} emails? This may take a while.`)) return;
+    const estimatedTime = selectedEmails.size * 15; // ~15 seconds per email
+    const minutes = Math.ceil(estimatedTime / 60);
+    if (!confirm(`Unsubscribe from ${selectedEmails.size} emails? This will take approximately ${minutes} minute${minutes > 1 ? 's' : ''} as it navigates each unsubscribe page. Please keep this tab open.`)) return;
 
     setProcessing(true);
     try {
       const response = await bulkUnsubscribeEmails(Array.from(selectedEmails));
-      const successful = response.data.results.filter((r) => r.success).length;
-      alert(`Successfully unsubscribed from ${successful} out of ${selectedEmails.size} emails`);
-      await loadData();
-      setSelectedEmails(new Set());
+      const results = response.data.results || [];
+      const successful = results.filter((r) => r.success).length;
+      const failed = results.filter((r) => !r.success);
+
+      let message = `Successfully unsubscribed from ${successful} out of ${selectedEmails.size} emails.\n\n`;
+
+      // Show details of successful unsubscribes
+      const successWithActions = results.filter(r => r.success && r.actions);
+      if (successWithActions.length > 0) {
+        message += 'AI Actions taken:\n';
+        successWithActions.slice(0, 3).forEach((r, i) => {
+          message += `\nEmail ${i + 1}: ${r.actions?.join(', ') || r.message}\n`;
+        });
+      }
+
+      // Show errors
+      if (failed.length > 0) {
+        message += `\n\nFailed (${failed.length}): ${failed.slice(0, 3).map(f => f.error).join(', ')}`;
+      }
+
+      alert(message);
+      await loadEmails();
+      await loadData(); // Reload to update email counts
     } catch (error) {
-      alert('Error unsubscribing from emails');
+      console.error('Error unsubscribing:', error);
+      alert('Error unsubscribing from emails. Please try again.');
     } finally {
       setProcessing(false);
     }
@@ -124,6 +169,33 @@ function CategoryPage() {
           </button>
           <h1>{category.name}</h1>
           <p style={{ color: '#666', marginTop: '10px' }}>{category.description}</p>
+
+          {gmailAccounts.length > 1 && (
+            <div style={{ marginTop: '20px' }}>
+              <label htmlFor="account-filter" style={{ marginRight: '10px', fontWeight: '500' }}>
+                Filter by account:
+              </label>
+              <select
+                id="account-filter"
+                value={selectedAccount || ''}
+                onChange={(e) => setSelectedAccount(e.target.value ? parseInt(e.target.value) : null)}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '4px',
+                  border: '1px solid #ccc',
+                  fontSize: '14px',
+                  minWidth: '250px'
+                }}
+              >
+                <option value="">All accounts ({gmailAccounts.reduce((sum, acc) => sum + (acc.email_count || 0), 0)} emails)</option>
+                {gmailAccounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.email} ({account.email_count || 0} emails)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         {emails.length > 0 && (

@@ -18,7 +18,9 @@
    - Go to "APIs & Services" > "Credentials"
    - Click "Create Credentials" > "OAuth client ID"
    - Choose "Web application"
-   - Add authorized redirect URI: `http://localhost:3001/api/auth/google/callback`
+   - Add authorized redirect URIs (add BOTH):
+     - `http://localhost:3001/api/auth/google/callback`
+     - `http://localhost:3001/api/auth/google/add-account/callback`
    - Save the Client ID and Client Secret
 5. Configure OAuth consent:
    - Go to "OAuth consent screen"
@@ -69,6 +71,9 @@ npm run dev
 - Be specific with category descriptions - this helps the AI categorize better
 - The app automatically processes new emails every 5 minutes
 - Test with a small number of emails first
+- **Multiple Accounts**: Add multiple Gmail accounts - all use the same categories
+- **Deleting Emails**: Moves emails to Gmail Trash (recoverable for 30 days)
+- **AI Unsubscribe**: Works best with OpenAI API key configured, falls back to basic pattern matching without it
 - The unsubscribe feature works best-effort (some sites block automation)
 
 ## Common Issues

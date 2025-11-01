@@ -1,5 +1,9 @@
 import { findUnsubscribeLink } from '../services/unsubscribe.js';
 
+// Note: Only testing link finding. The full AI-powered unsubscribe automation
+// (Puppeteer + OpenAI integration) is not unit tested due to complexity.
+// It requires browser automation and API mocking which is tested manually.
+
 describe('Unsubscribe Service', () => {
   describe('findUnsubscribeLink', () => {
     it('should find unsubscribe link with text', () => {
@@ -40,6 +44,19 @@ describe('Unsubscribe Service', () => {
 
       const link = findUnsubscribeLink(html);
       expect(link).toBe('https://example.com/optout');
+    });
+
+    it('should find manage preferences link', () => {
+      const html = `
+        <html>
+          <body>
+            <a href="https://example.com/preferences">Manage preferences</a>
+          </body>
+        </html>
+      `;
+
+      const link = findUnsubscribeLink(html);
+      expect(link).toBe('https://example.com/preferences');
     });
 
     it('should return null if no unsubscribe link found', () => {

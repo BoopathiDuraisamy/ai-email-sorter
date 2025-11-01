@@ -5,7 +5,9 @@
 ### Google Cloud Console
 - [ ] Submit app for OAuth verification (required for production Gmail access)
 - [ ] Move from "Testing" to "Production" in OAuth consent screen
-- [ ] Update authorized redirect URIs for production domain
+- [ ] Update authorized redirect URIs for production domain (both URIs required):
+  - `https://yourdomain.com/api/auth/google/callback` (initial login)
+  - `https://yourdomain.com/api/auth/google/add-account/callback` (adding accounts)
 - [ ] Set up proper billing and quotas
 
 ### Security
@@ -170,6 +172,8 @@ server {
 - [ ] Set up billing alerts
 - [ ] Optimize Gmail API usage (batch requests)
 - [ ] Optimize OpenAI API usage (caching, prompt optimization)
+  - **Note**: OpenAI is optional for unsubscribe feature (falls back to pattern matching)
+  - Required for email categorization and summarization
 - [ ] Right-size server resources
 - [ ] Implement auto-scaling
 
