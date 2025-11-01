@@ -1,8 +1,15 @@
 import OpenAI from 'openai';
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY
-});
+let openai = null;
+
+function getOpenAI() {
+  if (!openai) {
+    openai = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY
+    });
+  }
+  return openai;
+}
 
 export async function categorizeEmail(email, categories) {
   const categoryDescriptions = categories
@@ -22,7 +29,7 @@ ${categoryDescriptions}
 Respond with ONLY the category name that best fits this email. If none fit well, respond with "NONE".`;
 
   try {
-    const response = await openai.chat.completions.create({
+    const response = await getOpenAI().chat.completions.create({
       model: 'gpt-4o-mini',
       messages: [
         { role: 'system', content: 'You are an email categorization assistant. Respond with only the category name.' },
@@ -57,7 +64,7 @@ ${content}
 Provide a brief, actionable summary.`;
 
   try {
-    const response = await openai.chat.completions.create({
+    const response = await getOpenAI().chat.completions.create({
       model: 'gpt-4o-mini',
       messages: [
         { role: 'system', content: 'You are an email summarization assistant. Provide concise, actionable summaries.' },

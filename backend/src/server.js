@@ -1,17 +1,17 @@
+import dotenv from 'dotenv';
+dotenv.config();
+
 import express from 'express';
 import cors from 'cors';
 import session from 'express-session';
 import passport from 'passport';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
-import dotenv from 'dotenv';
 import cron from 'node-cron';
 
 import db, { userQueries, categoryQueries, emailQueries, gmailAccountQueries } from './db/index.js';
 import { getAuthUrl, getTokensFromCode, getUserInfo, setCredentials } from './services/gmail.js';
 import { processNewEmails } from './services/emailProcessor.js';
 import { unsubscribeFromEmail } from './services/unsubscribe.js';
-
-dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3001;
