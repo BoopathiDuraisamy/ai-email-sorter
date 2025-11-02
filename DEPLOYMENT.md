@@ -20,11 +20,11 @@
 - [ ] Implement CSP headers
 
 ### Database
-- [ ] Migrate from SQLite to PostgreSQL/MySQL for production
-- [ ] Set up database backups
-- [ ] Implement connection pooling
-- [ ] Add database indexes for performance
-- [ ] Set up database migrations system
+- [ ] Migrate from SQLite to PostgreSQL for production (see [POSTGRES_MIGRATION.md](./POSTGRES_MIGRATION.md))
+- [ ] Set up database backups (automatic with managed PostgreSQL)
+- [ ] Connection pooling is already configured
+- [ ] Database indexes are already configured
+- [ ] Database migrations system is already set up
 
 ### Environment
 - [ ] Set NODE_ENV=production

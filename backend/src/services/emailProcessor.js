@@ -3,8 +3,8 @@ import { categorizeEmail, summarizeEmail } from './ai.js';
 import { categoryQueries, emailQueries, gmailAccountQueries } from '../db/index.js';
 
 export async function processNewEmails(userId) {
-  const accounts = gmailAccountQueries.findByUser.all(userId);
-  const categories = categoryQueries.findByUser.all(userId);
+  const accounts = await gmailAccountQueries.findByUser(userId);
+  const categories = await categoryQueries.findByUser(userId);
 
   if (categories.length === 0) {
     console.log('No categories defined for user', userId);
@@ -21,7 +21,7 @@ export async function processNewEmails(userId) {
       for (const message of messages) {
         try {
           // Check if we already have this email
-          const existing = emailQueries.findByGmailMessageId.get(message.id);
+          const existing = await emailQueries.findByGmailMessageId(message.id);
           if (existing) {
             continue;
           }
@@ -35,7 +35,7 @@ export async function processNewEmails(userId) {
           const summary = await summarizeEmail(parsed);
 
           // Save to database
-          emailQueries.create.run(
+          await emailQueries.create(
             userId,
             account.id,
             category?.id || null,
@@ -61,7 +61,7 @@ export async function processNewEmails(userId) {
       }
 
       // Update account sync status on success
-      gmailAccountQueries.updateSyncStatus.run(
+      await gmailAccountQueries.updateSyncStatus(
         new Date().toISOString(),
         null,
         'active',
@@ -72,7 +72,7 @@ export async function processNewEmails(userId) {
       errors.push({ accountId: account.id, accountEmail: account.email, error: error.message });
 
       // Update account sync status on error
-      gmailAccountQueries.updateSyncStatus.run(
+      await gmailAccountQueries.updateSyncStatus(
         new Date().toISOString(),
         error.message,
         'error',
@@ -85,13 +85,13 @@ export async function processNewEmails(userId) {
 }
 
 export async function processAccountEmails(userId, accountId) {
-  const account = gmailAccountQueries.findById.get(accountId);
+  const account = await gmailAccountQueries.findById(accountId);
 
   if (!account || account.user_id !== userId) {
     throw new Error('Account not found or unauthorized');
   }
 
-  const categories = categoryQueries.findByUser.all(userId);
+  const categories = await categoryQueries.findByUser(userId);
 
   if (categories.length === 0) {
     throw new Error('No categories defined');
@@ -106,7 +106,7 @@ export async function processAccountEmails(userId, accountId) {
     for (const message of messages) {
       try {
         // Check if we already have this email
-        const existing = emailQueries.findByGmailMessageId.get(message.id);
+        const existing = await emailQueries.findByGmailMessageId(message.id);
         if (existing) {
           continue;
         }
@@ -120,7 +120,7 @@ export async function processAccountEmails(userId, accountId) {
         const summary = await summarizeEmail(parsed);
 
         // Save to database
-        emailQueries.create.run(
+        await emailQueries.create(
           userId,
           account.id,
           category?.id || null,
@@ -146,7 +146,7 @@ export async function processAccountEmails(userId, accountId) {
     }
 
     // Update account sync status on success
-    gmailAccountQueries.updateSyncStatus.run(
+    await gmailAccountQueries.updateSyncStatus(
       new Date().toISOString(),
       null,
       'active',
@@ -158,7 +158,7 @@ export async function processAccountEmails(userId, accountId) {
     console.error('Error processing account:', error);
 
     // Update account sync status on error
-    gmailAccountQueries.updateSyncStatus.run(
+    await gmailAccountQueries.updateSyncStatus(
       new Date().toISOString(),
       error.message,
       'error',

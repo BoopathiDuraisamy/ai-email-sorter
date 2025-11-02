@@ -192,7 +192,13 @@ GOOGLE_CLIENT_ID=your-client-id
 GOOGLE_CLIENT_SECRET=your-client-secret
 GOOGLE_REDIRECT_URI=http://localhost:3001/api/auth/google/callback
 OPENAI_API_KEY=your-openai-key
+# DATABASE_URL=postgresql://user:password@localhost:5432/database (optional, defaults to SQLite)
 ```
+
+**Database Options:**
+- **SQLite (default)**: No configuration needed - works out of the box for development
+- **PostgreSQL**: Set `DATABASE_URL` environment variable (recommended for production)
+- See [POSTGRES_MIGRATION.md](./POSTGRES_MIGRATION.md) for PostgreSQL setup guide
 
 ## Database Schema
 
@@ -209,6 +215,37 @@ OPENAI_API_KEY=your-openai-key
 - Store credentials securely and never commit .env files
 - Use HTTPS in production
 - Implement rate limiting for API endpoints
+
+## Deployment
+
+### Quick Deploy to Render.com ⭐ Recommended
+
+This repository includes a `render.yaml` Blueprint for automated deployment:
+
+1. Push your code to GitHub
+2. Go to [Render Dashboard](https://dashboard.render.com/)
+3. Click **"New +"** → **"Blueprint"**
+4. Connect your GitHub repository
+5. Render will automatically create both backend and frontend services
+6. Set environment variables for both services (see RENDER_DEPLOYMENT.md)
+7. Update Google OAuth redirect URIs for production URLs
+
+**Documentation:**
+- See [RENDER_DEPLOYMENT.md](./RENDER_DEPLOYMENT.md) for complete deployment guide
+- See [DEPLOYMENT.md](./DEPLOYMENT.md) for production checklist and other hosting options
+
+**Key Files:**
+- `render.yaml` - Automated Render.com configuration
+- `frontend/public/_redirects` - SPA routing for static hosting
+- Build commands are pre-configured in package.json files
+
+### Other Deployment Options
+
+- **Vercel/Netlify** - Frontend static hosting
+- **AWS/Google Cloud/Azure** - Full control with VMs or containers
+- **Heroku/Railway** - Alternative PaaS platforms
+
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for detailed production deployment checklist including database migration, security hardening, and monitoring setup.
 
 ## Troubleshooting
 

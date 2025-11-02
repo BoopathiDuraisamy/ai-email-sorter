@@ -187,10 +187,10 @@ function CategoryPage() {
                   minWidth: '250px'
                 }}
               >
-                <option value="">All accounts ({gmailAccounts.reduce((sum, acc) => sum + (acc.email_count || 0), 0)} emails)</option>
+                <option value="">All accounts ({gmailAccounts.reduce((sum, acc) => sum + (Number(acc.email_count) || 0), 0)} emails)</option>
                 {gmailAccounts.map((account) => (
                   <option key={account.id} value={account.id}>
-                    {account.email} ({account.email_count || 0} emails)
+                    {account.email} ({Number(account.email_count) || 0} emails)
                   </option>
                 ))}
               </select>

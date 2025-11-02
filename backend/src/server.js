@@ -43,26 +43,26 @@ passport.use(new GoogleStrategy({
   },
   async (accessToken, refreshToken, profile, done) => {
     try {
-      let user = userQueries.findByGoogleId.get(profile.id);
-      
+      let user = await userQueries.findByGoogleId(profile.id);
+
       if (user) {
         // Update refresh token if provided
         if (refreshToken) {
-          userQueries.updateRefreshToken.run(refreshToken, user.id);
+          await userQueries.updateRefreshToken(refreshToken, user.id);
           user.refresh_token = refreshToken;
         }
       } else {
         // Create new user
-        const result = userQueries.create.run(
+        const result = await userQueries.create(
           profile.id,
           profile.emails[0].value,
           profile.displayName,
           refreshToken
         );
-        user = userQueries.findById.get(result.lastInsertRowid);
+        user = await userQueries.findById(result.lastID);
 
         // Add primary Gmail account
-        gmailAccountQueries.create.run(
+        await gmailAccountQueries.create(
           user.id,
           profile.emails[0].value,
           refreshToken
@@ -80,9 +80,9 @@ passport.serializeUser((user, done) => {
   done(null, user.id);
 });
 
-passport.deserializeUser((id, done) => {
+passport.deserializeUser(async (id, done) => {
   try {
-    const user = userQueries.findById.get(id);
+    const user = await userQueries.findById(id);
     done(null, user);
   } catch (error) {
     done(error);
@@ -131,8 +131,8 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 // Gmail account routes
-app.get('/api/gmail-accounts', requireAuth, (req, res) => {
-  const accounts = gmailAccountQueries.getWithEmailCount.all(req.user.id);
+app.get('/api/gmail-accounts', requireAuth, async (req, res) => {
+  const accounts = await gmailAccountQueries.getWithEmailCount(req.user.id);
   res.json(accounts);
 });
 
@@ -166,7 +166,7 @@ app.get('/api/auth/google/add-account/callback', async (req, res) => {
     }
 
     // Verify user exists
-    const user = userQueries.findById.get(stateData.userId);
+    const user = await userQueries.findById(stateData.userId);
     if (!user) {
       return res.redirect(`${process.env.FRONTEND_URL}?error=user_not_found`);
     }
@@ -178,7 +178,7 @@ app.get('/api/auth/google/add-account/callback', async (req, res) => {
     const userInfo = await getUserInfo(auth);
 
     // Check if this account is already connected
-    const existingAccounts = gmailAccountQueries.findByUser.all(stateData.userId);
+    const existingAccounts = await gmailAccountQueries.findByUser(stateData.userId);
     const accountExists = existingAccounts.some(acc => acc.email === userInfo.email);
 
     if (accountExists) {
@@ -190,7 +190,7 @@ app.get('/api/auth/google/add-account/callback', async (req, res) => {
       return res.redirect(`${process.env.FRONTEND_URL}?error=no_refresh_token`);
     }
 
-    gmailAccountQueries.create.run(
+    await gmailAccountQueries.create(
       stateData.userId,
       userInfo.email,
       tokens.refresh_token
@@ -210,74 +210,79 @@ app.post('/api/gmail-accounts', requireAuth, async (req, res) => {
     const auth = setCredentials(tokens);
     const userInfo = await getUserInfo(auth);
 
-    const result = gmailAccountQueries.create.run(
+    const result = await gmailAccountQueries.create(
       req.user.id,
       userInfo.email,
       tokens.refresh_token
     );
 
-    res.json({ id: result.lastInsertRowid, email: userInfo.email });
+    res.json({ id: result.lastID, email: userInfo.email });
   } catch (error) {
     res.status(400).json({ error: error.message });
   }
 });
 
-app.delete('/api/gmail-accounts/:id', requireAuth, (req, res) => {
-  gmailAccountQueries.delete.run(parseInt(req.params.id), req.user.id);
+app.delete('/api/gmail-accounts/:id', requireAuth, async (req, res) => {
+  await gmailAccountQueries.delete(parseInt(req.params.id), req.user.id);
   res.json({ success: true });
 });
 
 // Category routes
-app.get('/api/categories', requireAuth, (req, res) => {
-  const categories = categoryQueries.findByUser.all(req.user.id);
+app.get('/api/categories', requireAuth, async (req, res) => {
+  const categories = await categoryQueries.findByUser(req.user.id);
   res.json(categories);
 });
 
-app.post('/api/categories', requireAuth, (req, res) => {
+app.post('/api/categories', requireAuth, async (req, res) => {
   const { name, description } = req.body;
-  
+
   if (!name || !description) {
     return res.status(400).json({ error: 'Name and description required' });
   }
 
   try {
-    const result = categoryQueries.create.run(req.user.id, name, description);
-    const category = categoryQueries.findById.get(result.lastInsertRowid, req.user.id);
+    const result = await categoryQueries.create(req.user.id, name, description);
+    const category = await categoryQueries.findById(result.lastID, req.user.id);
     res.json(category);
   } catch (error) {
-    res.status(400).json({ error: 'Category name must be unique' });
+    console.error('Error creating category:', error);
+    // Check if it's a unique constraint violation
+    if (error.code === '23505' || error.message?.includes('UNIQUE constraint failed')) {
+      return res.status(400).json({ error: 'Category name must be unique' });
+    }
+    res.status(500).json({ error: 'Failed to create category: ' + error.message });
   }
 });
 
-app.put('/api/categories/:id', requireAuth, (req, res) => {
+app.put('/api/categories/:id', requireAuth, async (req, res) => {
   const { name, description } = req.body;
-  categoryQueries.update.run(name, description, parseInt(req.params.id), req.user.id);
-  const category = categoryQueries.findById.get(parseInt(req.params.id), req.user.id);
+  await categoryQueries.update(name, description, parseInt(req.params.id), req.user.id);
+  const category = await categoryQueries.findById(parseInt(req.params.id), req.user.id);
   res.json(category);
 });
 
-app.delete('/api/categories/:id', requireAuth, (req, res) => {
-  categoryQueries.delete.run(parseInt(req.params.id), req.user.id);
+app.delete('/api/categories/:id', requireAuth, async (req, res) => {
+  await categoryQueries.delete(parseInt(req.params.id), req.user.id);
   res.json({ success: true });
 });
 
 // Email routes
-app.get('/api/categories/:id/emails', requireAuth, (req, res) => {
+app.get('/api/categories/:id/emails', requireAuth, async (req, res) => {
   const categoryId = parseInt(req.params.id);
   const accountId = req.query.account_id ? parseInt(req.query.account_id) : null;
 
   let emails;
   if (accountId) {
-    emails = emailQueries.findByCategoryAndAccount.all(categoryId, req.user.id, accountId);
+    emails = await emailQueries.findByCategoryAndAccount(categoryId, req.user.id, accountId);
   } else {
-    emails = emailQueries.findByCategory.all(categoryId, req.user.id);
+    emails = await emailQueries.findByCategory(categoryId, req.user.id);
   }
 
   res.json(emails);
 });
 
-app.get('/api/emails/:id', requireAuth, (req, res) => {
-  const email = emailQueries.findById.get(parseInt(req.params.id), req.user.id);
+app.get('/api/emails/:id', requireAuth, async (req, res) => {
+  const email = await emailQueries.findById(parseInt(req.params.id), req.user.id);
   if (!email) {
     return res.status(404).json({ error: 'Email not found' });
   }
@@ -289,13 +294,13 @@ app.delete('/api/emails/:id', requireAuth, async (req, res) => {
     const emailId = parseInt(req.params.id);
 
     // Get email info to get Gmail message ID and account
-    const email = emailQueries.findById.get(emailId, req.user.id);
+    const email = await emailQueries.findById(emailId, req.user.id);
     if (!email) {
       return res.status(404).json({ error: 'Email not found' });
     }
 
     // Get Gmail account to get refresh token
-    const account = gmailAccountQueries.findById.get(email.gmail_account_id);
+    const account = await gmailAccountQueries.findById(email.gmail_account_id);
 
     // Delete from Gmail
     try {
@@ -306,7 +311,7 @@ app.delete('/api/emails/:id', requireAuth, async (req, res) => {
     }
 
     // Delete from database
-    emailQueries.delete.run(emailId, req.user.id);
+    await emailQueries.delete(emailId, req.user.id);
 
     res.json({ success: true });
   } catch (error) {
@@ -327,9 +332,9 @@ app.post('/api/emails/bulk-delete', requireAuth, async (req, res) => {
     // Delete each email from Gmail first
     for (const emailId of emailIds) {
       try {
-        const email = emailQueries.findById.get(emailId, req.user.id);
+        const email = await emailQueries.findById(emailId, req.user.id);
         if (email) {
-          const account = gmailAccountQueries.findById.get(email.gmail_account_id);
+          const account = await gmailAccountQueries.findById(email.gmail_account_id);
           if (account) {
             await deleteGmailEmail(account.refresh_token, email.gmail_message_id);
           }
@@ -341,7 +346,7 @@ app.post('/api/emails/bulk-delete', requireAuth, async (req, res) => {
     }
 
     // Delete from database
-    emailQueries.deleteMultiple(emailIds, req.user.id);
+    await emailQueries.deleteMultiple(emailIds, req.user.id);
 
     res.json({ success: true, errors });
   } catch (error) {
@@ -360,7 +365,7 @@ app.post('/api/emails/bulk-unsubscribe', requireAuth, async (req, res) => {
   for (let i = 0; i < emailIds.length; i++) {
     const emailId = emailIds[i];
 
-    const email = emailQueries.findById.get(emailId, req.user.id);
+    const email = await emailQueries.findById(emailId, req.user.id);
     if (email && email.body_html) {
       const result = await unsubscribeFromEmail(email.body_html);
       results.push({ emailId, ...result });
@@ -407,13 +412,18 @@ app.get('/api/health', (req, res) => {
 // Scheduled email processing (every 5 minutes)
 cron.schedule('*/5 * * * *', async () => {
   console.log('Running scheduled email processing...');
-  const users = db.prepare('SELECT id FROM users').all();
-  for (const user of users) {
-    try {
-      await processNewEmails(user.id);
-    } catch (error) {
-      console.error(`Error processing emails for user ${user.id}:`, error);
+  try {
+    // Get all users
+    const users = await db.query('SELECT id FROM users', []);
+    for (const user of users) {
+      try {
+        await processNewEmails(user.id);
+      } catch (error) {
+        console.error(`Error processing emails for user ${user.id}:`, error);
+      }
     }
+  } catch (error) {
+    console.error('Error in scheduled email processing:', error);
   }
 });
 
