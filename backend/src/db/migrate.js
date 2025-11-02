@@ -13,53 +13,49 @@ dotenv.config();
 const DATABASE_URL = process.env.DATABASE_URL;
 const isPostgres = DATABASE_URL && DATABASE_URL.startsWith('postgres');
 
+// Helper function to wait
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
 async function migratePostgres() {
   const pkg = await import('pg');
   const { Client } = pkg.default;
 
-  // Parse the database URL to extract the database name
-  const dbUrl = new URL(DATABASE_URL);
-  const dbName = dbUrl.pathname.slice(1); // Remove leading '/'
+  console.log('Connecting to PostgreSQL database...');
+  console.log('Database URL:', DATABASE_URL ? 'Set' : 'Not set');
 
-  // First, connect to the default 'postgres' database to create our database if needed
-  const defaultDbUrl = new URL(DATABASE_URL);
-  defaultDbUrl.pathname = '/postgres';
-
-  const adminClient = new Client({
-    connectionString: defaultDbUrl.toString(),
-    ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
-  });
-
-  await adminClient.connect();
-
-  try {
-    // Check if database exists
-    const result = await adminClient.query(
-      `SELECT 1 FROM pg_database WHERE datname = $1`,
-      [dbName]
-    );
-
-    if (result.rows.length === 0) {
-      console.log(`Creating database '${dbName}'...`);
-      await adminClient.query(`CREATE DATABASE ${dbName}`);
-      console.log(`Database '${dbName}' created successfully!`);
-    } else {
-      console.log(`Database '${dbName}' already exists.`);
-    }
-  } finally {
-    await adminClient.end();
-  }
-
-  // Now connect to the actual database to run migrations
+  // On Render, the database is already created, so connect directly
   const client = new Client({
     connectionString: DATABASE_URL,
-    ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
+    ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
+    connectionTimeoutMillis: 15000, // 15 second timeout
   });
 
-  await client.connect();
+  // Retry connection up to 5 times (database might not be ready yet)
+  let retries = 5;
+  let connected = false;
+
+  while (retries > 0 && !connected) {
+    try {
+      await client.connect();
+      console.log('Connected to PostgreSQL successfully!');
+      connected = true;
+    } catch (error) {
+      retries--;
+      console.log(`Connection failed. Retries remaining: ${retries}`);
+      if (retries === 0) {
+        console.error('Failed to connect to database after 5 attempts:', error.message);
+        throw error;
+      }
+      console.log('Waiting 5 seconds before retry...');
+      await sleep(5000);
+    }
+  }
 
   try {
+    console.log('Running database migrations...');
+
     // Create tables with PostgreSQL syntax
+    console.log('Creating users table...');
     await client.query(`
       CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
@@ -71,6 +67,7 @@ async function migratePostgres() {
       );
     `);
 
+    console.log('Creating gmail_accounts table...');
     await client.query(`
       CREATE TABLE IF NOT EXISTS gmail_accounts (
         id SERIAL PRIMARY KEY,
@@ -86,6 +83,7 @@ async function migratePostgres() {
       );
     `);
 
+    console.log('Creating categories table...');
     await client.query(`
       CREATE TABLE IF NOT EXISTS categories (
         id SERIAL PRIMARY KEY,
@@ -98,6 +96,7 @@ async function migratePostgres() {
       );
     `);
 
+    console.log('Creating emails table...');
     await client.query(`
       CREATE TABLE IF NOT EXISTS emails (
         id SERIAL PRIMARY KEY,
@@ -123,6 +122,7 @@ async function migratePostgres() {
     `);
 
     // Create indexes
+    console.log('Creating indexes...');
     await client.query(`
       CREATE INDEX IF NOT EXISTS idx_emails_user_category ON emails(user_id, category_id);
     `);
