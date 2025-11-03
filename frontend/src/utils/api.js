@@ -1,7 +1,10 @@
 import axios from 'axios';
 
+// Use environment variable for API URL in production, fallback to /api for development
+const API_URL = import.meta.env.VITE_API_URL || '/api';
+
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: API_URL,
   withCredentials: true,
 });
 

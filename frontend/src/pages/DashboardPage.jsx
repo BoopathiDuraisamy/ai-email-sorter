@@ -55,10 +55,14 @@ function DashboardPage() {
         getCategories(),
         getGmailAccounts(),
       ]);
-      setCategories(categoriesRes.data);
-      setGmailAccounts(accountsRes.data);
+      // Ensure we always set arrays, even if API returns unexpected data
+      setCategories(Array.isArray(categoriesRes.data) ? categoriesRes.data : []);
+      setGmailAccounts(Array.isArray(accountsRes.data) ? accountsRes.data : []);
     } catch (error) {
       console.error('Error loading data:', error);
+      // Set empty arrays on error
+      setCategories([]);
+      setGmailAccounts([]);
     } finally {
       setLoading(false);
     }

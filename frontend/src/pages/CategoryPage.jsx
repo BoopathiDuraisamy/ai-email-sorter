@@ -36,11 +36,16 @@ function CategoryPage() {
         getGmailAccounts(),
       ]);
 
-      const cat = categoriesRes.data.find((c) => c.id === parseInt(id));
+      // Ensure we always work with arrays
+      const categoriesData = Array.isArray(categoriesRes.data) ? categoriesRes.data : [];
+      const accountsData = Array.isArray(accountsRes.data) ? accountsRes.data : [];
+
+      const cat = categoriesData.find((c) => c.id === parseInt(id));
       setCategory(cat);
-      setGmailAccounts(accountsRes.data);
+      setGmailAccounts(accountsData);
     } catch (error) {
       console.error('Error loading data:', error);
+      setGmailAccounts([]);
     } finally {
       setLoading(false);
     }
@@ -49,10 +54,12 @@ function CategoryPage() {
   async function loadEmails() {
     try {
       const emailsRes = await getCategoryEmails(id, selectedAccount);
-      setEmails(emailsRes.data);
+      // Ensure we always set an array
+      setEmails(Array.isArray(emailsRes.data) ? emailsRes.data : []);
       setSelectedEmails(new Set());
     } catch (error) {
       console.error('Error loading emails:', error);
+      setEmails([]);
     }
   }
 
