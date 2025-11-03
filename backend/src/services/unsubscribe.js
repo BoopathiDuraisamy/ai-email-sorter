@@ -99,7 +99,7 @@ async function unsubscribeFromEmailInternal(emailHtml) {
   try {
     console.log('Launching browser for unsubscribe...');
 
-    // Configuration for production environments
+    // Configuration for production environments - optimized for memory
     const puppeteerOptions = {
       headless: 'new',
       args: [
@@ -107,32 +107,22 @@ async function unsubscribeFromEmailInternal(emailHtml) {
         '--disable-setuid-sandbox',
         '--disable-dev-shm-usage',
         '--disable-gpu',
-        '--disable-features=VizDisplayCompositor'
+        '--disable-features=VizDisplayCompositor',
+        '--disable-extensions',
+        '--disable-background-networking',
+        '--disable-default-apps',
+        '--disable-sync',
+        '--metrics-recording-only',
+        '--mute-audio',
+        '--no-first-run',
+        '--safebrowsing-disable-auto-update',
+        '--disable-images', // Save memory by not loading images
+        '--single-process' // Use single process mode (saves ~100MB per browser)
       ]
     };
 
-    // In production, use Chrome installed during build
-    if (process.env.NODE_ENV === 'production') {
-      const fs = await import('fs');
-      const path = await import('path');
-
-      // Find Chrome executable in the cache directory
-      const cacheDir = process.env.PUPPETEER_CACHE_DIR || '/opt/render/.cache/puppeteer';
-      console.log('Looking for Chrome in:', cacheDir);
-
-      try {
-        // Look for chrome executable in the cache
-        const chromePath = path.join(cacheDir, 'chrome', 'linux-stable', 'chrome');
-        if (fs.existsSync(chromePath)) {
-          puppeteerOptions.executablePath = chromePath;
-          console.log('Using Chrome at:', chromePath);
-        } else {
-          console.log('Chrome not found at expected path, using Puppeteer default');
-        }
-      } catch (e) {
-        console.log('Error finding Chrome, using Puppeteer default:', e.message);
-      }
-    }
+    // Puppeteer will auto-download Chrome on first use
+    // This is more reliable than pre-downloading during build
 
     browser = await puppeteer.launch(puppeteerOptions);
     console.log('Browser launched successfully');
