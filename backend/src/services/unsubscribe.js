@@ -97,6 +97,8 @@ async function unsubscribeFromEmailInternal(emailHtml) {
 
   let browser;
   try {
+    console.log('Launching browser for unsubscribe...');
+
     // Configuration for production environments
     const puppeteerOptions = {
       headless: 'new',
@@ -109,10 +111,10 @@ async function unsubscribeFromEmailInternal(emailHtml) {
       ]
     };
 
-    // On production, use Puppeteer's bundled Chromium (downloaded during npm install)
-    // No need to specify executablePath - Puppeteer will use its own Chromium
-
+    // Puppeteer will automatically download Chrome on first launch
+    // This may take 30-60 seconds on first unsubscribe attempt
     browser = await puppeteer.launch(puppeteerOptions);
+    console.log('Browser launched successfully');
 
     const page = await browser.newPage();
     await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
