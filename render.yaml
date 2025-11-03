@@ -13,15 +13,13 @@ services:
     region: oregon
     plan: free
     rootDir: backend
-    buildCommand: npm install
-    startCommand: node start.js
+    buildCommand: npm install && npm run db:migrate
+    startCommand: npm start
     envVars:
       - key: NODE_ENV
         value: production
       - key: PORT
         value: 10000
-      - key: PUPPETEER_SKIP_CHROMIUM_DOWNLOAD
-        value: true
       - key: SESSION_SECRET
         generateValue: true
       - key: DATABASE_URL
