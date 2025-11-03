@@ -12,25 +12,28 @@ else
   echo "Running in DEVELOPMENT mode"
 fi
 
-# Install Chrome for Puppeteer if not already installed
+# Install Chrome for Puppeteer in background if not already installed
 echo ""
 echo "Checking Chrome installation..."
 if [ ! -d "/opt/render/.cache/puppeteer/chrome" ]; then
-  echo "Chrome not found. Installing Chrome for Puppeteer..."
-  echo "This will take 30-60 seconds on first deploy..."
+  echo "Chrome not found. Starting background installation..."
 
-  # Temporarily disable exit on error for Chrome installation
-  set +e
-  npx @puppeteer/browsers install chrome@stable --path /opt/render/.cache/puppeteer
-  CHROME_INSTALL_STATUS=$?
-  set -e
+  # Run Chrome installation in background with timeout
+  (
+    timeout 90s npx @puppeteer/browsers install chrome@stable --path /opt/render/.cache/puppeteer 2>&1 | \
+    while IFS= read -r line; do
+      echo "[Chrome Install] $line"
+    done
 
-  if [ $CHROME_INSTALL_STATUS -eq 0 ]; then
-    echo "✓ Chrome installed successfully"
-  else
-    echo "✗ Chrome installation failed (exit code: $CHROME_INSTALL_STATUS)"
-    echo "Warning: Unsubscribe feature may not work until Chrome is installed"
-  fi
+    if [ $? -eq 0 ]; then
+      echo "[Chrome Install] ✓ Chrome installed successfully"
+    else
+      echo "[Chrome Install] ✗ Installation timed out or failed - will retry on first unsubscribe"
+    fi
+  ) &
+
+  echo "✓ Chrome installation started in background (PID: $!)"
+  echo "Server will start immediately - unsubscribe will work once Chrome is ready"
 else
   echo "✓ Chrome already installed (cached from previous deployment)"
 fi

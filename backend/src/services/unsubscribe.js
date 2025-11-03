@@ -1,6 +1,8 @@
 import puppeteer from 'puppeteer';
 import * as cheerio from 'cheerio';
 import OpenAI from 'openai';
+import fs from 'fs';
+import path from 'path';
 
 // Helper to add timeout to promises
 function withTimeout(promise, timeoutMs, errorMessage = 'Operation timed out') {
@@ -10,6 +12,46 @@ function withTimeout(promise, timeoutMs, errorMessage = 'Operation timed out') {
       setTimeout(() => reject(new Error(errorMessage)), timeoutMs)
     )
   ]);
+}
+
+// Helper to wait for Chrome installation to complete
+async function waitForChromeInstallation(maxWaitMs = 90000) {
+  if (!process.env.PUPPETEER_CACHE_DIR || process.env.NODE_ENV !== 'production') {
+    return null; // Not applicable in development
+  }
+
+  const cacheDir = process.env.PUPPETEER_CACHE_DIR;
+  const chromeDir = path.join(cacheDir, 'chrome');
+  const checkInterval = 5000; // Check every 5 seconds
+  const startTime = Date.now();
+
+  console.log('Checking if Chrome is installed...');
+
+  while (Date.now() - startTime < maxWaitMs) {
+    try {
+      if (fs.existsSync(chromeDir)) {
+        const versions = fs.readdirSync(chromeDir);
+        if (versions.length > 0) {
+          const chromeVersion = versions[0];
+          const chromePath = path.join(chromeDir, chromeVersion, 'chrome-linux64', 'chrome');
+
+          if (fs.existsSync(chromePath)) {
+            console.log(`✓ Chrome found at: ${chromePath}`);
+            return chromePath;
+          }
+        }
+      }
+
+      const elapsed = Math.round((Date.now() - startTime) / 1000);
+      console.log(`Chrome not ready yet... waiting (${elapsed}s elapsed)`);
+      await new Promise(resolve => setTimeout(resolve, checkInterval));
+    } catch (error) {
+      console.warn('Error checking Chrome installation:', error);
+    }
+  }
+
+  console.error('Chrome installation timeout - giving up');
+  return null;
 }
 
 let openaiClient = null;
@@ -121,31 +163,19 @@ async function unsubscribeFromEmailInternal(emailHtml) {
       ]
     };
 
-    // In production with custom cache dir, find the installed Chrome
+    // In production with custom cache dir, wait for Chrome installation if needed
     if (process.env.PUPPETEER_CACHE_DIR && process.env.NODE_ENV === 'production') {
-      const fs = await import('fs');
-      const path = await import('path');
-      const cacheDir = process.env.PUPPETEER_CACHE_DIR;
-      const chromeDir = path.join(cacheDir, 'chrome');
+      const chromePath = await waitForChromeInstallation();
 
-      try {
-        if (fs.existsSync(chromeDir)) {
-          // Find the installed Chrome version
-          const versions = fs.readdirSync(chromeDir);
-          if (versions.length > 0) {
-            // Use the first (and likely only) installed version
-            const chromeVersion = versions[0];
-            const chromePath = path.join(chromeDir, chromeVersion, 'chrome-linux64', 'chrome');
-
-            if (fs.existsSync(chromePath)) {
-              console.log(`Using Chrome at: ${chromePath}`);
-              puppeteerOptions.executablePath = chromePath;
-            }
-          }
-        }
-      } catch (error) {
-        console.warn('Error detecting Chrome installation:', error);
-        console.log('Falling back to default Puppeteer Chrome');
+      if (chromePath) {
+        console.log(`Using Chrome at: ${chromePath}`);
+        puppeteerOptions.executablePath = chromePath;
+      } else {
+        console.error('Chrome installation not complete - unsubscribe will fail');
+        return {
+          success: false,
+          error: 'Chrome is still being installed. Please try again in 30-60 seconds.'
+        };
       }
     }
 
