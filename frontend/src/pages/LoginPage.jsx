@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useEffect } from 'react';
+import { API_URL } from '../utils/api';
 
 function LoginPage() {
   const { user } = useAuth();
@@ -13,7 +14,9 @@ function LoginPage() {
   }, [user, navigate]);
 
   const handleLogin = () => {
-    window.location.href = '/api/auth/google';
+    // In production, use full backend URL. In dev, use relative /api path
+    const authUrl = `${API_URL}/auth/google`;
+    window.location.href = authUrl;
   };
 
   return (
