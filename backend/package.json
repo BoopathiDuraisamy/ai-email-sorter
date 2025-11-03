@@ -6,8 +6,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "cross-env NODE_ENV=test NODE_OPTIONS=--experimental-vm-modules jest --coverage",
-    "db:migrate": "node src/db/migrate.js",
-    "postinstall": "node -e \"console.log('Verifying Puppeteer installation...'); const puppeteer = require('puppeteer'); console.log('Puppeteer executable path:', puppeteer.executablePath());\""
+    "db:migrate": "node src/db/migrate.js"
   },
   "dependencies": {
     "better-sqlite3": "^9.2.2",
