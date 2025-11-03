@@ -26,10 +26,8 @@ services:
         fromDatabase:
           name: email-sorter-db
           property: connectionString
-      - key: PUPPETEER_SKIP_CHROMIUM_DOWNLOAD
-        value: true
-      - key: PUPPETEER_EXECUTABLE_PATH
-        value: /usr/bin/chromium-browser
+      - key: PUPPETEER_CACHE_DIR
+        value: /opt/render/.cache/puppeteer
       - key: FRONTEND_URL
         sync: false
       - key: GOOGLE_CLIENT_ID

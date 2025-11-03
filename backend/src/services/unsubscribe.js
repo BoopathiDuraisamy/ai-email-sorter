@@ -97,21 +97,20 @@ async function unsubscribeFromEmailInternal(emailHtml) {
 
   let browser;
   try {
-    // Configuration for Render.com and production environments
+    // Configuration for production environments
     const puppeteerOptions = {
       headless: 'new',
       args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',
         '--disable-dev-shm-usage',
-        '--disable-gpu'
+        '--disable-gpu',
+        '--disable-features=VizDisplayCompositor'
       ]
     };
 
-    // On Render.com, use the system-installed Chromium
-    if (process.env.NODE_ENV === 'production') {
-      puppeteerOptions.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/chromium-browser';
-    }
+    // On production, use Puppeteer's bundled Chromium (downloaded during npm install)
+    // No need to specify executablePath - Puppeteer will use its own Chromium
 
     browser = await puppeteer.launch(puppeteerOptions);
 

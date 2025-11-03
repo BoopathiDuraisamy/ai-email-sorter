@@ -8,14 +8,7 @@ echo "========================================="
 # Check if we're in production
 if [ "$NODE_ENV" = "production" ]; then
   echo "Running in PRODUCTION mode"
-
-  # Install Chromium if not present (for puppeteer)
-  if ! command -v chromium-browser &> /dev/null; then
-    echo "Installing Chromium for Puppeteer..."
-    apt-get update && apt-get install -y chromium-browser || echo "Chromium installation failed, continuing..."
-  else
-    echo "Chromium already installed ✓"
-  fi
+  echo "Using Puppeteer's bundled Chromium (downloaded during npm install)"
 else
   echo "Running in DEVELOPMENT mode"
 fi
