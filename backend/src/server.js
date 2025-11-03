@@ -16,10 +16,18 @@ import { unsubscribeFromEmail } from './services/unsubscribe.js';
 const app = express();
 const PORT = process.env.PORT || 3001;
 
+// Trust proxy - required for secure cookies on Render
+if (process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 1);
+}
+
 // Middleware
 app.use(cors({
   origin: process.env.FRONTEND_URL || 'http://localhost:5173',
-  credentials: true
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  exposedHeaders: ['set-cookie']
 }));
 app.use(express.json());
 app.use(session({
@@ -29,7 +37,9 @@ app.use(session({
   cookie: {
     secure: process.env.NODE_ENV === 'production',
     httpOnly: true,
-    maxAge: 24 * 60 * 60 * 1000 // 24 hours
+    maxAge: 24 * 60 * 60 * 1000, // 24 hours
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax', // Required for cross-domain cookies
+    domain: process.env.NODE_ENV === 'production' ? '.onrender.com' : undefined // Allow cookies across onrender.com subdomains
   }
 }));
 app.use(passport.initialize());
