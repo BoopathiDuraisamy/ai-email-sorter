@@ -34,12 +34,13 @@ app.use(session({
   secret: process.env.SESSION_SECRET || 'your-secret-key-change-this',
   resave: false,
   saveUninitialized: false,
+  proxy: true, // Trust the reverse proxy
   cookie: {
     secure: process.env.NODE_ENV === 'production',
     httpOnly: true,
     maxAge: 24 * 60 * 60 * 1000, // 24 hours
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax', // Required for cross-domain cookies
-    domain: process.env.NODE_ENV === 'production' ? '.onrender.com' : undefined // Allow cookies across onrender.com subdomains
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax' // Required for cross-domain cookies
+    // Note: Don't set domain - let browser handle it with sameSite: 'none'
   }
 }));
 app.use(passport.initialize());
@@ -101,6 +102,12 @@ passport.deserializeUser(async (id, done) => {
 
 // Auth middleware
 function requireAuth(req, res, next) {
+  console.log('Auth check - Session ID:', req.sessionID);
+  console.log('Auth check - Authenticated:', req.isAuthenticated());
+  console.log('Auth check - User:', req.user);
+  console.log('Auth check - Session:', req.session);
+  console.log('Auth check - Cookies:', req.headers.cookie);
+
   if (req.isAuthenticated()) {
     return next();
   }
@@ -119,9 +126,12 @@ app.get('/api/auth/google', passport.authenticate('google', {
   prompt: 'consent'
 }));
 
-app.get('/api/auth/google/callback', 
+app.get('/api/auth/google/callback',
   passport.authenticate('google', { failureRedirect: process.env.FRONTEND_URL }),
   (req, res) => {
+    console.log('Auth callback successful - User:', req.user?.email);
+    console.log('Session ID:', req.sessionID);
+    console.log('Session:', req.session);
     res.redirect(process.env.FRONTEND_URL || 'http://localhost:5173');
   }
 );
