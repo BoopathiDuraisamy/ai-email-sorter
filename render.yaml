@@ -13,8 +13,8 @@ services:
     region: oregon
     plan: free
     rootDir: backend
-    buildCommand: npm install && npm run db:migrate
-    startCommand: npm start
+    buildCommand: npm install
+    startCommand: chmod +x start.sh && ./start.sh
     envVars:
       - key: NODE_ENV
         value: production
@@ -26,6 +26,10 @@ services:
         fromDatabase:
           name: email-sorter-db
           property: connectionString
+      - key: PUPPETEER_SKIP_CHROMIUM_DOWNLOAD
+        value: true
+      - key: PUPPETEER_EXECUTABLE_PATH
+        value: /usr/bin/chromium-browser
       - key: FRONTEND_URL
         sync: false
       - key: GOOGLE_CLIENT_ID
@@ -36,7 +40,7 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
-    healthCheckPath: /api/auth/me
+    healthCheckPath: /api/health
 
   # Frontend Static Site
   - type: web

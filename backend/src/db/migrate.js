@@ -242,16 +242,34 @@ async function migrateSqlite() {
 }
 
 // Run migration based on database type
+console.log('========================================');
+console.log('Database Migration Script');
+console.log('========================================');
+console.log('Environment:', process.env.NODE_ENV || 'development');
+console.log('Database type:', isPostgres ? 'PostgreSQL' : 'SQLite');
+
 if (isPostgres) {
-  console.log('Running PostgreSQL migration...');
-  migratePostgres().catch((error) => {
-    console.error('Failed to migrate PostgreSQL database:', error);
-    process.exit(1);
-  });
+  console.log('Starting PostgreSQL migration...');
+  migratePostgres()
+    .then(() => {
+      console.log('✓ PostgreSQL migration completed successfully!');
+      process.exit(0);
+    })
+    .catch((error) => {
+      console.error('✗ Failed to migrate PostgreSQL database:', error);
+      console.error('Error details:', error.message);
+      process.exit(1);
+    });
 } else {
-  console.log('Running SQLite migration...');
-  migrateSqlite().catch((error) => {
-    console.error('Failed to migrate SQLite database:', error);
-    process.exit(1);
-  });
+  console.log('Starting SQLite migration...');
+  migrateSqlite()
+    .then(() => {
+      console.log('✓ SQLite migration completed successfully!');
+      process.exit(0);
+    })
+    .catch((error) => {
+      console.error('✗ Failed to migrate SQLite database:', error);
+      console.error('Error details:', error.message);
+      process.exit(1);
+    });
 }

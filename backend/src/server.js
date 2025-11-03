@@ -361,20 +361,48 @@ app.post('/api/emails/bulk-unsubscribe', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'Email IDs required' });
   }
 
+  // Set longer timeout for this endpoint (5 minutes)
+  req.setTimeout(300000);
+
   const results = [];
-  for (let i = 0; i < emailIds.length; i++) {
-    const emailId = emailIds[i];
+  const concurrency = 3; // Process 3 unsubscribes in parallel
 
-    const email = await emailQueries.findById(emailId, req.user.id);
-    if (email && email.body_html) {
-      const result = await unsubscribeFromEmail(email.body_html);
-      results.push({ emailId, ...result });
-    } else {
-      results.push({ emailId, success: false, error: 'No email body found' });
+  try {
+    // Process emails in batches with concurrency limit
+    for (let i = 0; i < emailIds.length; i += concurrency) {
+      const batch = emailIds.slice(i, i + concurrency);
+
+      const batchPromises = batch.map(async (emailId) => {
+        try {
+          const email = await emailQueries.findById(emailId, req.user.id);
+          if (email && email.body_html) {
+            const result = await unsubscribeFromEmail(email.body_html);
+            return { emailId, ...result };
+          } else {
+            return { emailId, success: false, error: 'No email body found' };
+          }
+        } catch (error) {
+          console.error(`Error unsubscribing email ${emailId}:`, error);
+          return { emailId, success: false, error: error.message };
+        }
+      });
+
+      const batchResults = await Promise.allSettled(batchPromises);
+
+      batchResults.forEach((result) => {
+        if (result.status === 'fulfilled') {
+          results.push(result.value);
+        } else {
+          results.push({ success: false, error: result.reason?.message || 'Unknown error' });
+        }
+      });
     }
-  }
 
-  res.json({ results });
+    res.json({ results });
+  } catch (error) {
+    console.error('Error in bulk unsubscribe:', error);
+    res.status(500).json({ error: error.message, results });
+  }
 });
 
 // Email processing

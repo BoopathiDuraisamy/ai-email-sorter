@@ -82,16 +82,17 @@ export async function fetchNewEmails(refreshToken, lastHistoryId = null) {
     });
 
     const messages = response.data.messages || [];
-    const fullMessages = [];
 
-    for (const message of messages) {
-      const fullMessage = await gmail.users.messages.get({
-        userId: 'me',
-        id: message.id,
-        format: 'full'
-      });
-      fullMessages.push(fullMessage.data);
-    }
+    // Fetch all messages in parallel for faster processing
+    const fullMessages = await Promise.all(
+      messages.map(message =>
+        gmail.users.messages.get({
+          userId: 'me',
+          id: message.id,
+          format: 'full'
+        }).then(response => response.data)
+      )
+    );
 
     return fullMessages;
   } catch (error) {

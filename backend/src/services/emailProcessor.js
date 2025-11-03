@@ -2,6 +2,32 @@ import { fetchNewEmails, parseEmail, archiveEmail } from './gmail.js';
 import { categorizeEmail, summarizeEmail } from './ai.js';
 import { categoryQueries, emailQueries, gmailAccountQueries } from '../db/index.js';
 
+// Helper function to process items in parallel with concurrency limit
+async function processWithConcurrency(items, processFn, concurrency = 5) {
+  const results = [];
+  const errors = [];
+
+  for (let i = 0; i < items.length; i += concurrency) {
+    const batch = items.slice(i, i + concurrency);
+    const batchResults = await Promise.allSettled(
+      batch.map(item => processFn(item))
+    );
+
+    batchResults.forEach((result, index) => {
+      if (result.status === 'fulfilled') {
+        results.push(result.value);
+      } else {
+        errors.push({
+          item: batch[index],
+          error: result.reason?.message || 'Unknown error'
+        });
+      }
+    });
+  }
+
+  return { results, errors };
+}
+
 export async function processNewEmails(userId) {
   const accounts = await gmailAccountQueries.findByUser(userId);
   const categories = await categoryQueries.findByUser(userId);
@@ -18,21 +44,23 @@ export async function processNewEmails(userId) {
     try {
       const messages = await fetchNewEmails(account.refresh_token);
 
-      for (const message of messages) {
-        try {
+      // Process messages in parallel with concurrency limit of 5
+      const { results, errors: messageErrors } = await processWithConcurrency(
+        messages,
+        async (message) => {
           // Check if we already have this email
           const existing = await emailQueries.findByGmailMessageId(message.id);
           if (existing) {
-            continue;
+            return { skipped: true };
           }
 
           const parsed = parseEmail(message);
 
-          // Categorize email
-          const category = await categorizeEmail(parsed, categories);
-
-          // Summarize email
-          const summary = await summarizeEmail(parsed);
+          // Run categorization and summarization in parallel
+          const [category, summary] = await Promise.all([
+            categorizeEmail(parsed, categories),
+            summarizeEmail(parsed)
+          ]);
 
           // Save to database
           await emailQueries.create(
@@ -53,12 +81,19 @@ export async function processNewEmails(userId) {
           // Archive the email in Gmail
           await archiveEmail(account.refresh_token, message.id);
 
-          totalProcessed++;
-        } catch (error) {
-          console.error('Error processing message:', error);
-          errors.push({ messageId: message.id, error: error.message });
-        }
-      }
+          return { success: true, messageId: message.id };
+        },
+        5 // Process 5 emails concurrently
+      );
+
+      // Count successfully processed emails
+      const processed = results.filter(r => r?.success).length;
+      totalProcessed += processed;
+
+      // Add message-level errors
+      messageErrors.forEach(err => {
+        errors.push({ messageId: err.item?.id, error: err.error });
+      });
 
       // Update account sync status on success
       await gmailAccountQueries.updateSyncStatus(
@@ -103,21 +138,23 @@ export async function processAccountEmails(userId, accountId) {
   try {
     const messages = await fetchNewEmails(account.refresh_token);
 
-    for (const message of messages) {
-      try {
+    // Process messages in parallel with concurrency limit of 5
+    const { results, errors: messageErrors } = await processWithConcurrency(
+      messages,
+      async (message) => {
         // Check if we already have this email
         const existing = await emailQueries.findByGmailMessageId(message.id);
         if (existing) {
-          continue;
+          return { skipped: true };
         }
 
         const parsed = parseEmail(message);
 
-        // Categorize email
-        const category = await categorizeEmail(parsed, categories);
-
-        // Summarize email
-        const summary = await summarizeEmail(parsed);
+        // Run categorization and summarization in parallel
+        const [category, summary] = await Promise.all([
+          categorizeEmail(parsed, categories),
+          summarizeEmail(parsed)
+        ]);
 
         // Save to database
         await emailQueries.create(
@@ -138,12 +175,18 @@ export async function processAccountEmails(userId, accountId) {
         // Archive the email in Gmail
         await archiveEmail(account.refresh_token, message.id);
 
-        processedCount++;
-      } catch (error) {
-        console.error('Error processing message:', error);
-        errors.push({ messageId: message.id, error: error.message });
-      }
-    }
+        return { success: true, messageId: message.id };
+      },
+      5 // Process 5 emails concurrently
+    );
+
+    // Count successfully processed emails
+    processedCount = results.filter(r => r?.success).length;
+
+    // Add message-level errors
+    messageErrors.forEach(err => {
+      errors.push({ messageId: err.item?.id, error: err.error });
+    });
 
     // Update account sync status on success
     await gmailAccountQueries.updateSyncStatus(

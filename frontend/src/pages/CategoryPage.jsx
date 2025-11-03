@@ -18,7 +18,8 @@ function CategoryPage() {
   const [selectedAccount, setSelectedAccount] = useState(null);
   const [selectedEmails, setSelectedEmails] = useState(new Set());
   const [loading, setLoading] = useState(true);
-  const [processing, setProcessing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [unsubscribing, setUnsubscribing] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -77,7 +78,7 @@ function CategoryPage() {
     if (selectedEmails.size === 0) return;
     if (!confirm(`Move ${selectedEmails.size} emails to Gmail Trash and remove from this app?`)) return;
 
-    setProcessing(true);
+    setDeleting(true);
     try {
       const response = await bulkDeleteEmails(Array.from(selectedEmails));
       const errors = response.data.errors || [];
@@ -91,7 +92,7 @@ function CategoryPage() {
     } catch (error) {
       alert('Error deleting emails');
     } finally {
-      setProcessing(false);
+      setDeleting(false);
     }
   }
 
@@ -101,7 +102,7 @@ function CategoryPage() {
     const minutes = Math.ceil(estimatedTime / 60);
     if (!confirm(`Unsubscribe from ${selectedEmails.size} emails? This will take approximately ${minutes} minute${minutes > 1 ? 's' : ''} as it navigates each unsubscribe page. Please keep this tab open.`)) return;
 
-    setProcessing(true);
+    setUnsubscribing(true);
     try {
       const response = await bulkUnsubscribeEmails(Array.from(selectedEmails));
       const results = response.data.results || [];
@@ -131,7 +132,7 @@ function CategoryPage() {
       console.error('Error unsubscribing:', error);
       alert('Error unsubscribing from emails. Please try again.');
     } finally {
-      setProcessing(false);
+      setUnsubscribing(false);
     }
   }
 
@@ -215,18 +216,18 @@ function CategoryPage() {
               <>
                 <button
                   onClick={handleBulkDelete}
-                  disabled={processing}
+                  disabled={deleting || unsubscribing}
                   className="btn btn-danger"
                   style={{ marginLeft: 'auto' }}
                 >
-                  Delete Selected
+                  {deleting ? 'Deleting...' : 'Delete Selected'}
                 </button>
                 <button
                   onClick={handleBulkUnsubscribe}
-                  disabled={processing}
+                  disabled={deleting || unsubscribing}
                   className="btn btn-secondary"
                 >
-                  {processing ? 'Unsubscribing...' : 'Unsubscribe Selected'}
+                  {unsubscribing ? 'Unsubscribing...' : 'Unsubscribe Selected'}
                 </button>
               </>
             )}

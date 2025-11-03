@@ -2,6 +2,16 @@ import puppeteer from 'puppeteer';
 import * as cheerio from 'cheerio';
 import OpenAI from 'openai';
 
+// Helper to add timeout to promises
+function withTimeout(promise, timeoutMs, errorMessage = 'Operation timed out') {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(errorMessage)), timeoutMs)
+    )
+  ]);
+}
+
 let openaiClient = null;
 
 function getOpenAIClient() {
@@ -78,7 +88,7 @@ Common patterns:
   }
 }
 
-export async function unsubscribeFromEmail(emailHtml) {
+async function unsubscribeFromEmailInternal(emailHtml) {
   const unsubscribeLink = findUnsubscribeLink(emailHtml);
 
   if (!unsubscribeLink) {
@@ -87,24 +97,37 @@ export async function unsubscribeFromEmail(emailHtml) {
 
   let browser;
   try {
-    browser = await puppeteer.launch({
+    // Configuration for Render.com and production environments
+    const puppeteerOptions = {
       headless: 'new',
-      args: ['--no-sandbox', '--disable-setuid-sandbox']
-    });
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu'
+      ]
+    };
+
+    // On Render.com, use the system-installed Chromium
+    if (process.env.NODE_ENV === 'production') {
+      puppeteerOptions.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/chromium-browser';
+    }
+
+    browser = await puppeteer.launch(puppeteerOptions);
 
     const page = await browser.newPage();
     await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
 
-    // Navigate to unsubscribe page
+    // Navigate to unsubscribe page with shorter timeout
     await page.goto(unsubscribeLink, {
-      waitUntil: 'networkidle2',
-      timeout: 30000
+      waitUntil: 'domcontentloaded', // Faster than networkidle2
+      timeout: 15000 // Reduced from 30 seconds
     });
 
-    await page.waitForTimeout(2000);
+    await page.waitForTimeout(1000); // Reduced from 2 seconds
 
     const actionsTaken = [];
-    const maxAttempts = 5; // Prevent infinite loops
+    const maxAttempts = 3; // Reduced from 5 to prevent long waits
     let attempts = 0;
 
     while (attempts < maxAttempts) {
@@ -198,7 +221,7 @@ export async function unsubscribeFromEmail(emailHtml) {
           }, clickResult.buttonText);
 
           actionsTaken.push(`Clicked "${clickResult.buttonText}" (basic pattern)`);
-          await page.waitForTimeout(2000);
+          await page.waitForTimeout(1000); // Reduced from 2 seconds
         } else {
           actionsTaken.push('No clear unsubscribe action found');
         }
@@ -244,7 +267,7 @@ export async function unsubscribeFromEmail(emailHtml) {
           }, guidance.selector);
 
           if (clicked) {
-            await page.waitForTimeout(2000);
+            await page.waitForTimeout(1000); // Reduced from 2 seconds
           }
         } else if (guidance.action === 'select' && guidance.value) {
           // Find and select from dropdown
@@ -292,6 +315,34 @@ export async function unsubscribeFromEmail(emailHtml) {
   } catch (error) {
     if (browser) await browser.close();
     console.error('Error unsubscribing:', error);
+    return { success: false, error: error.message };
+  }
+}
+
+// Export wrapper with timeout and cleanup
+export async function unsubscribeFromEmail(emailHtml) {
+  let browser = null;
+
+  try {
+    // Set max timeout of 60 seconds per email
+    const result = await withTimeout(
+      unsubscribeFromEmailInternal(emailHtml),
+      60000,
+      'Unsubscribe operation timed out after 60 seconds'
+    );
+    return result;
+  } catch (error) {
+    console.error('Timeout or error in unsubscribe:', error);
+
+    // Ensure browser is closed on timeout
+    if (browser) {
+      try {
+        await browser.close();
+      } catch (closeError) {
+        console.error('Error closing browser:', closeError);
+      }
+    }
+
     return { success: false, error: error.message };
   }
 }
