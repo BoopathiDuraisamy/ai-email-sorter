@@ -8,7 +8,15 @@ echo "========================================="
 # Check if we're in production
 if [ "$NODE_ENV" = "production" ]; then
   echo "Running in PRODUCTION mode"
-  echo "Using Puppeteer's bundled Chromium (downloaded during npm install)"
+
+  # Install Chrome if not already installed (during first startup)
+  CHROME_PATH="/opt/render/.cache/puppeteer/chrome"
+  if [ ! -d "$CHROME_PATH" ]; then
+    echo "Installing Chrome for Puppeteer (first time only)..."
+    npx puppeteer browsers install chrome --path /opt/render/.cache/puppeteer || echo "Chrome installation had issues, continuing..."
+  else
+    echo "Chrome already installed ✓"
+  fi
 else
   echo "Running in DEVELOPMENT mode"
 fi
