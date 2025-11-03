@@ -121,8 +121,33 @@ async function unsubscribeFromEmailInternal(emailHtml) {
       ]
     };
 
-    // Puppeteer will auto-download Chrome on first use
-    // This is more reliable than pre-downloading during build
+    // In production with custom cache dir, find the installed Chrome
+    if (process.env.PUPPETEER_CACHE_DIR && process.env.NODE_ENV === 'production') {
+      const fs = await import('fs');
+      const path = await import('path');
+      const cacheDir = process.env.PUPPETEER_CACHE_DIR;
+      const chromeDir = path.join(cacheDir, 'chrome');
+
+      try {
+        if (fs.existsSync(chromeDir)) {
+          // Find the installed Chrome version
+          const versions = fs.readdirSync(chromeDir);
+          if (versions.length > 0) {
+            // Use the first (and likely only) installed version
+            const chromeVersion = versions[0];
+            const chromePath = path.join(chromeDir, chromeVersion, 'chrome-linux64', 'chrome');
+
+            if (fs.existsSync(chromePath)) {
+              console.log(`Using Chrome at: ${chromePath}`);
+              puppeteerOptions.executablePath = chromePath;
+            }
+          }
+        }
+      } catch (error) {
+        console.warn('Error detecting Chrome installation:', error);
+        console.log('Falling back to default Puppeteer Chrome');
+      }
+    }
 
     browser = await puppeteer.launch(puppeteerOptions);
     console.log('Browser launched successfully');
