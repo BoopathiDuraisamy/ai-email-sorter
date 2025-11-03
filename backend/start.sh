@@ -8,7 +8,7 @@ echo "========================================="
 # Check if we're in production
 if [ "$NODE_ENV" = "production" ]; then
   echo "Running in PRODUCTION mode"
-  echo "Note: Chrome will be downloaded by Puppeteer on first unsubscribe request"
+  echo "Chrome should be installed at: /opt/render/.cache/puppeteer"
 else
   echo "Running in DEVELOPMENT mode"
 fi

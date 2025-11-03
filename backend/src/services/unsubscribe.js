@@ -111,8 +111,29 @@ async function unsubscribeFromEmailInternal(emailHtml) {
       ]
     };
 
-    // Puppeteer will automatically download Chrome on first launch
-    // This may take 30-60 seconds on first unsubscribe attempt
+    // In production, use Chrome installed during build
+    if (process.env.NODE_ENV === 'production') {
+      const fs = await import('fs');
+      const path = await import('path');
+
+      // Find Chrome executable in the cache directory
+      const cacheDir = process.env.PUPPETEER_CACHE_DIR || '/opt/render/.cache/puppeteer';
+      console.log('Looking for Chrome in:', cacheDir);
+
+      try {
+        // Look for chrome executable in the cache
+        const chromePath = path.join(cacheDir, 'chrome', 'linux-stable', 'chrome');
+        if (fs.existsSync(chromePath)) {
+          puppeteerOptions.executablePath = chromePath;
+          console.log('Using Chrome at:', chromePath);
+        } else {
+          console.log('Chrome not found at expected path, using Puppeteer default');
+        }
+      } catch (e) {
+        console.log('Error finding Chrome, using Puppeteer default:', e.message);
+      }
+    }
+
     browser = await puppeteer.launch(puppeteerOptions);
     console.log('Browser launched successfully');
 
