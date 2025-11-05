@@ -102,17 +102,29 @@ Actions already taken: ${actionsTaken.join(', ') || 'None yet'}
 
 Analyze the page and provide the next action to complete the unsubscribe process. Respond in JSON format:
 {
-  "action": "click|select|fill|done|none",
+  "action": "click|select|fill|check|done|none",
   "selector": "CSS selector or element description",
   "value": "value to fill/select (if applicable)",
   "reason": "why this action makes sense"
 }
 
+Actions:
+- "fill": Fill form fields (email, textarea). Use email from user or a placeholder. Fill textareas with unsubscribe reason.
+- "select": Select from dropdown menu (choose any valid option if specific unsubscribe option not found)
+- "check": Check the "unsubscribe all" checkbox if available
+- "click": Click submit/confirm/unsubscribe buttons
+- "done": All steps completed
+- "none": No action needed
+
 Common patterns:
-- Look for "Unsubscribe", "Confirm", "Yes, unsubscribe", "Remove me" buttons
-- Check for checkboxes to opt-out or unsubscribe
-- Look for dropdown menus to select "Unsubscribe from all"
-- Fill email confirmation fields if needed
+- FIRST: Fill required form fields (email, dropdowns, textareas, checkboxes)
+  * For email fields: check labels, placeholders, name attributes, and IDs
+  * Labels may be separate elements or wrapping the input
+- THEN: Click "Unsubscribe", "Confirm", "Yes, unsubscribe", "Submit" buttons
+- Check for checkboxes labeled "unsubscribe from all" or similar
+- Select ANY valid option from required dropdown menus
+- Fill ALL required textareas with a simple unsubscribe reason
+- CRITICAL: Avoid clicking "Subscribe" buttons - only click "Unsubscribe" or neutral "Submit"
 - Avoid "Cancel" or "Keep me subscribed" options`;
 
     const response = await openai.chat.completions.create({
@@ -235,6 +247,12 @@ async function unsubscribeFromEmailInternal(emailHtml) {
             elements.push(`Input ${i}: "${label.trim()}" (${el.type})`);
           });
 
+          // Get textareas
+          document.querySelectorAll('textarea').forEach((el, i) => {
+            const label = el.closest('label')?.textContent || el.placeholder || '';
+            elements.push(`Textarea ${i}: "${label.trim()}"`);
+          });
+
           return elements;
         };
 
@@ -262,15 +280,118 @@ async function unsubscribeFromEmailInternal(emailHtml) {
       // If no AI guidance, fall back to basic pattern matching
       if (!guidance) {
 
-        // Execute basic action and break after first attempt
+        // First, try to fill any form fields
+        try {
+          // Fill email input
+          const emailInputs = await page.$$('input[type="email"]');
+          if (emailInputs.length > 0) {
+            await emailInputs[0].type('user@example.com');
+            actionsTaken.push('Filled email field (basic pattern)');
+            await page.waitForTimeout(300);
+          } else {
+            // Try text inputs - check placeholder, name, id, and label
+            const textInputs = await page.$$('input[type="text"]');
+            for (const input of textInputs) {
+              const isEmailField = await input.evaluate(el => {
+                const label = el.closest('label')?.textContent?.toLowerCase() ||
+                             document.querySelector(`label[for="${el.id}"]`)?.textContent?.toLowerCase() || '';
+                const placeholder = el.placeholder?.toLowerCase() || '';
+                const name = el.name?.toLowerCase() || '';
+                const id = el.id?.toLowerCase() || '';
+
+                return label.includes('email') || label.includes('address') ||
+                       placeholder.includes('email') || placeholder.includes('address') ||
+                       name.includes('email') || name.includes('address') ||
+                       id.includes('email') || id.includes('address');
+              });
+
+              if (isEmailField) {
+                await input.type('user@example.com');
+                actionsTaken.push('Filled email field (basic pattern)');
+                await page.waitForTimeout(300);
+                break;
+              }
+            }
+          }
+
+          // Select from dropdown
+          const selectFilled = await page.evaluate(() => {
+            const selects = Array.from(document.querySelectorAll('select'));
+            for (const select of selects) {
+              const options = Array.from(select.options);
+              // Select first valid non-empty option
+              for (const option of options) {
+                if (option.value && option.value.trim() !== '') {
+                  select.value = option.value;
+                  select.dispatchEvent(new Event('change', { bubbles: true }));
+                  return true;
+                }
+              }
+            }
+            return false;
+          });
+          if (selectFilled) {
+            actionsTaken.push('Selected dropdown option (basic pattern)');
+            await page.waitForTimeout(300);
+          }
+
+          // Fill textarea
+          const textareas = await page.$$('textarea');
+          if (textareas.length > 0) {
+            await textareas[0].type('No longer interested.');
+            actionsTaken.push('Filled textarea (basic pattern)');
+            await page.waitForTimeout(300);
+          }
+
+          // Check "unsubscribe all" checkbox
+          const checkboxChecked = await page.evaluate(() => {
+            const checkboxes = Array.from(document.querySelectorAll('input[type="checkbox"]'));
+            for (const checkbox of checkboxes) {
+              const label = checkbox.closest('label')?.textContent?.toLowerCase() ||
+                           checkbox.parentElement?.textContent?.toLowerCase() || '';
+              const name = checkbox.name?.toLowerCase() || '';
+              const id = checkbox.id?.toLowerCase() || '';
+
+              if ((label.includes('unsubscribe') && label.includes('all')) ||
+                  (name.includes('unsubscribe') && name.includes('all')) ||
+                  (id.includes('unsubscribe') && id.includes('all'))) {
+                checkbox.checked = true;
+                checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+                return true;
+              }
+            }
+            return false;
+          });
+          if (checkboxChecked) {
+            actionsTaken.push('Checked unsubscribe all checkbox (basic pattern)');
+            await page.waitForTimeout(300);
+          }
+        } catch (fillError) {
+          console.error('Error filling form fields:', fillError);
+        }
+
+        // Then try to click submit/unsubscribe button
         const clickResult = await page.evaluate(() => {
           const buttons = Array.from(document.querySelectorAll('button, input[type="submit"], input[type="button"], a'));
           for (const btn of buttons) {
             const text = (btn.textContent || btn.value || '').toLowerCase();
-            if (text.includes('unsubscribe') || text.includes('confirm') || text.includes('yes')) {
-              if (!text.includes('cancel') && !text.includes('keep') && !text.includes('stay')) {
-                return { clicked: true, buttonText: btn.textContent || btn.value };
+
+            // Check if it's an unsubscribe-related button
+            if (text.includes('unsubscribe') || text.includes('confirm') ||
+                text.includes('yes') || text.includes('submit')) {
+
+              // Skip buttons we should avoid
+              if (text.includes('cancel') || text.includes('keep') || text.includes('stay')) {
+                continue;
               }
+
+              // CRITICAL: Avoid "Subscribe" buttons (but allow "Unsubscribe")
+              // Check if text contains "subscribe" without "unsubscribe"
+              if (text.includes('subscribe') && !text.includes('unsubscribe')) {
+                continue;
+              }
+
+              return { clicked: true, buttonText: btn.textContent || btn.value };
             }
           }
           return { clicked: false, buttonText: null };
@@ -290,7 +411,7 @@ async function unsubscribeFromEmailInternal(emailHtml) {
           actionsTaken.push(`Clicked "${clickResult.buttonText}" (basic pattern)`);
           await page.waitForTimeout(1000); // Reduced from 2 seconds
         } else {
-          actionsTaken.push('No clear unsubscribe action found');
+          actionsTaken.push('No clear unsubscribe button found');
         }
         break; // Exit after one attempt without AI
       }
@@ -319,6 +440,10 @@ async function unsubscribeFromEmailInternal(emailHtml) {
                   if (text.includes('cancel') || text.includes('keep') || text.includes('stay')) {
                     continue;
                   }
+                  // CRITICAL: Avoid "Subscribe" buttons (but allow "Unsubscribe")
+                  if (text.includes('subscribe') && !text.includes('unsubscribe')) {
+                    continue;
+                  }
                   return btn;
                 }
               }
@@ -338,14 +463,23 @@ async function unsubscribeFromEmailInternal(emailHtml) {
           }
         } else if (guidance.action === 'select' && guidance.value) {
           // Find and select from dropdown
-          await page.evaluate((value) => {
+          const selected = await page.evaluate((value) => {
             const selects = Array.from(document.querySelectorAll('select'));
             for (const select of selects) {
               const options = Array.from(select.options);
+              // First try to find options matching the AI's suggestion
               for (const option of options) {
                 if (option.text.toLowerCase().includes('unsubscribe') ||
                     option.text.toLowerCase().includes('all') ||
                     option.text.toLowerCase().includes('opt out')) {
+                  select.value = option.value;
+                  select.dispatchEvent(new Event('change', { bubbles: true }));
+                  return true;
+                }
+              }
+              // If no match, select the first valid non-empty option
+              for (const option of options) {
+                if (option.value && option.value.trim() !== '') {
                   select.value = option.value;
                   select.dispatchEvent(new Event('change', { bubbles: true }));
                   return true;
@@ -356,16 +490,67 @@ async function unsubscribeFromEmailInternal(emailHtml) {
           }, guidance.value);
           await page.waitForTimeout(1000);
         } else if (guidance.action === 'fill' && guidance.value) {
-          // Fill email input
-          const emailInputs = await page.$$('input[type="email"], input[type="text"]');
-          for (const input of emailInputs) {
-            const placeholder = await input.evaluate(el => el.placeholder?.toLowerCase() || '');
-            if (placeholder.includes('email') || placeholder.includes('address')) {
-              await input.type(guidance.value);
-              await page.waitForTimeout(1000);
-              break;
+          // Fill input fields (email, text, textarea)
+
+          // Try to fill email input first
+          const emailInputs = await page.$$('input[type="email"]');
+          if (emailInputs.length > 0) {
+            await emailInputs[0].type(guidance.value);
+            await page.waitForTimeout(500);
+          } else {
+            // Try text inputs - check placeholder, name, id, and label
+            const textInputs = await page.$$('input[type="text"]');
+            for (const input of textInputs) {
+              const inputInfo = await input.evaluate(el => {
+                const label = el.closest('label')?.textContent?.toLowerCase() ||
+                             document.querySelector(`label[for="${el.id}"]`)?.textContent?.toLowerCase() || '';
+                return {
+                  placeholder: el.placeholder?.toLowerCase() || '',
+                  name: el.name?.toLowerCase() || '',
+                  id: el.id?.toLowerCase() || '',
+                  label: label
+                };
+              });
+
+              if (inputInfo.placeholder.includes('email') || inputInfo.name.includes('email') ||
+                  inputInfo.id.includes('email') || inputInfo.label.includes('email') ||
+                  inputInfo.placeholder.includes('address') || inputInfo.name.includes('address') ||
+                  inputInfo.id.includes('address') || inputInfo.label.includes('address')) {
+                await input.type(guidance.value);
+                await page.waitForTimeout(500);
+                break;
+              }
             }
           }
+
+          // Also fill textarea if it exists
+          const textareas = await page.$$('textarea');
+          if (textareas.length > 0) {
+            await textareas[0].type('No longer interested in receiving these emails.');
+            await page.waitForTimeout(500);
+          }
+        } else if (guidance.action === 'check') {
+          // Check checkboxes for unsubscribing
+          await page.evaluate(() => {
+            const checkboxes = Array.from(document.querySelectorAll('input[type="checkbox"]'));
+            for (const checkbox of checkboxes) {
+              const label = checkbox.closest('label')?.textContent?.toLowerCase() ||
+                           checkbox.parentElement?.textContent?.toLowerCase() || '';
+              const name = checkbox.name?.toLowerCase() || '';
+              const id = checkbox.id?.toLowerCase() || '';
+
+              // Check if it's an "unsubscribe all" or similar checkbox
+              if (label.includes('unsubscribe') && label.includes('all') ||
+                  name.includes('unsubscribe') && name.includes('all') ||
+                  id.includes('unsubscribe') && id.includes('all')) {
+                checkbox.checked = true;
+                checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+                return true;
+              }
+            }
+            return false;
+          });
+          await page.waitForTimeout(500);
         }
       } catch (actionError) {
         console.error(`Error executing action ${guidance.action}:`, actionError);
